@@ -400,7 +400,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-03.1</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-03.2</div>
         </div>
       </div>
       <div class="app-header-actions">
@@ -1347,6 +1347,7 @@
   <script src="voter-eligibility.js"></script>
   <script src="member-address-import.js"></script>
   <script src="church-model.js"></script>
+  <script src="firebase-config.js"></script>
   <script src="firebase-client.js"></script>
   <script>
     if(typeof FamilyDomain === 'undefined'){
@@ -1851,7 +1852,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-03.1';
+    const APP_BUILD = '2026-12-03.2';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';

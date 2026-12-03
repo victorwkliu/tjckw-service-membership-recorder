@@ -42,6 +42,7 @@
   let auth = null;
   let user = null;
   let acked = null;
+  let pendingVerify = null;
   let revisions = {};
   let ready = false;
   let saving = false;
@@ -96,18 +97,30 @@
     });
   }
 
+  function hasChurchProject() {
+    return !!(window.FIREBASE_WEB_CONFIG && window.FIREBASE_WEB_CONFIG.projectId);
+  }
+
   function wantsOfficial() {
     const params = new URLSearchParams(location.search);
+    if (params.get('cloud') === '1') {
+      try { sessionStorage.removeItem('church.cloud.sandbox'); } catch (err) { /* keep going */ }
+      return true;
+    }
     if (params.get('sandbox') === '1' || sessionStorage.getItem('church.cloud.sandbox') === '1') return false;
     const host = location.hostname;
     if (params.get('emulator') === '1' || host === 'localhost' || host === '127.0.0.1') return true;
-    return !!(window.FIREBASE_WEB_CONFIG && window.FIREBASE_WEB_CONFIG.projectId);
+    return hasChurchProject();
   }
 
   function useEmulatorNow() {
     const params = new URLSearchParams(location.search);
+    if (params.get('cloud') === '1') return false;
+    if (params.get('emulator') === '1') return true;
     const host = location.hostname;
-    return params.get('emulator') === '1' || host === 'localhost' || host === '127.0.0.1';
+    const local = host === 'localhost' || host === '127.0.0.1';
+    if (!local) return false;
+    return !hasChurchProject();
   }
 
   function showGate(message, detail) {
@@ -660,6 +673,7 @@
     started = false;
     ready = false;
     acked = null;
+    pendingVerify = null;
     user = null;
     if (auth) await auth.signOut();
     hooks.setState(hooks.freshState());

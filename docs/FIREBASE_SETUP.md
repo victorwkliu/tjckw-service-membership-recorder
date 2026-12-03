@@ -25,6 +25,8 @@ The web app config is not a service-account key, but it stays out of git until t
 
 `?sandbox=1` opens the previous file-based app for layout checks. That mode is not the official multi-user store.
 
+Once `firebase-config.js` is present, `http://localhost:4173/?cloud=1` uses the church Cloud Firestore project. `?emulator=1` still forces the local emulators. Do not import the official church JSON from this page.
+
 ## Console steps for the church Google account
 
 Pause here until the project owner can sign in to the Firebase console.
