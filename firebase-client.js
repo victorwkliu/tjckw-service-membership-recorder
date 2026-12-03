@@ -574,7 +574,8 @@
     if (!ops.length) {
       status = 'saved';
       lastError = '';
-      flushToast();
+      toastArmed = false;
+      toastQueue.length = 0;
       updateHeader();
       return;
     }

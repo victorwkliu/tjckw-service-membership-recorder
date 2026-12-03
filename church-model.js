@@ -224,6 +224,27 @@
     return applyFieldPatch(latest || submitted || {}, patch);
   }
 
+  /**
+   * Apply checkbox changes to the service currently in state.
+   * A snapshot can replace the object captured when the editor opened.
+   */
+  function applyAttendanceEdit(state, serviceId, input) {
+    const current = findById(state && state.services, serviceId);
+    if (!current) return null;
+    const opts = input || {};
+    const checkedIds = opts.checkedIds || [];
+    current.attendedBy = opts.official
+      ? mergeAttendanceToggle({
+        baselineIds: opts.baselineIds || [],
+        checkedIds,
+        latestIds: opts.latestIds || []
+      })
+      : checkedIds.slice();
+    current.attendance = current.attendedBy.length;
+    current.attendanceRecordedAt = opts.recordedAt || new Date().toISOString();
+    return current;
+  }
+
   function mergeAttendanceToggle({ baselineIds, checkedIds, latestIds }) {
     const baseline = new Set(baselineIds || []);
     const checked = new Set(checkedIds || []);
@@ -1340,6 +1361,7 @@
     applyFieldPatch,
     overlayChanges,
     mergeAttendanceToggle,
+    applyAttendanceEdit,
     projectState,
     assembleState,
     projectionFromServerDocs,

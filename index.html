@@ -402,7 +402,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-03.3</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-03.4</div>
         </div>
       </div>
       <div class="app-header-actions">
@@ -1854,7 +1854,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-03.3';
+    const APP_BUILD = '2026-12-03.4';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -4917,21 +4917,19 @@
       });
 
       document.getElementById('btnSaveAttendance').addEventListener('click', () => {
-        const checkboxes = content.querySelectorAll('input[type="checkbox"]');
-        const newAttendedBy = [];
-        checkboxes.forEach(cb => {
-          if(cb.checked) newAttendedBy.push(cb.getAttribute('data-member-id'));
+        const checkedIds = [];
+        content.querySelectorAll('#attendanceList input[type="checkbox"]').forEach(cb => {
+          if(cb.checked) checkedIds.push(cb.getAttribute('data-member-id'));
         });
-        const checkedIds = newAttendedBy;
-        const latestIds = (window.ChurchCloud && ChurchCloud.isOfficialMode())
-          ? ChurchCloud.serverAttendanceIds(service.id)
-          : (service.attendedBy || []);
-        const baselineIds = attendanceEditBaseline || (service.attendedBy || []);
-        service.attendedBy = (window.ChurchModel && window.ChurchCloud && ChurchCloud.isOfficialMode())
-          ? ChurchModel.mergeAttendanceToggle({ baselineIds, checkedIds, latestIds })
-          : checkedIds;
-        service.attendance = service.attendedBy.length;
-        service.attendanceRecordedAt = new Date().toISOString();
+        const official = !!(window.ChurchCloud && ChurchCloud.isOfficialMode());
+        const saved = ChurchModel.applyAttendanceEdit(state, service.id, {
+          official,
+          baselineIds: attendanceEditBaseline || [],
+          checkedIds,
+          latestIds: official ? ChurchCloud.serverAttendanceIds(service.id) : [],
+          recordedAt: new Date().toISOString()
+        });
+        if(!saved) return;
         const ok = saveState();
         if(ok){
           toast('Attendance saved');

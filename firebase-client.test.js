@@ -51,7 +51,33 @@ function emptySnap() {
   };
 }
 
-function installClient() {
+function docsSnap(docs) {
+  return {
+    exists: false,
+    id: '',
+    data() { return {}; },
+    metadata: { fromCache: false },
+    size: docs.length,
+    forEach(fn) {
+      docs.forEach((doc) => fn({ id: doc.id, data() { return doc; } }));
+    },
+    docChanges() {
+      return docs.map((doc) => ({
+        type: 'added',
+        doc: {
+          id: doc.id,
+          data() {
+            const copy = Object.assign({}, doc);
+            delete copy.id;
+            return copy;
+          }
+        }
+      }));
+    }
+  };
+}
+
+function installClient(options) {
   const elements = new Map();
   const toasts = [];
   let state = ChurchModel.emptyShell();
@@ -89,24 +115,58 @@ function installClient() {
         where() { return query; },
         async get() { return emptySnap(); },
         onSnapshot(success) {
-          success(name === 'users' ? emptySnap() : emptySnap());
+          const seeded = options && options.seed && options.seed[name];
+          success(Array.isArray(seeded) ? docsSnap(seeded) : emptySnap());
           return function unsubscribe() {};
         },
-        doc() {
+        doc(id) {
+          const path = name + '/' + id;
           return {
+            path,
+            id,
             onSnapshot(success) {
-              success(approved);
+              if (options && options.seed) success(name === 'users' ? approved : emptySnap());
+              else success(approved);
               return function unsubscribe() {};
             },
-            async get() { return approved; }
+            async get() {
+              if (options && options.store && options.store.has(path)) {
+                const data = options.store.get(path);
+                return { exists: true, data() { return data; } };
+              }
+              if (options && options.seed && name !== 'users') return emptySnap();
+              return approved;
+            }
           };
         }
       };
       return query;
     }
   };
+  if (options && options.store) {
+    db.runTransaction = async function runTransaction(fn) {
+      const writes = [];
+      const tx = {
+        async get(ref) {
+          const data = options.store.get(ref.path);
+          return { exists: data != null, data() { return data || null; } };
+        },
+        set(ref, data) { writes.push(['set', ref.path, data]); },
+        update(ref, data) { writes.push(['update', ref.path, data]); },
+        delete(ref) { writes.push(['delete', ref.path]); }
+      };
+      const result = await fn(tx);
+      for (const [type, path, data] of writes) {
+        if (type === 'delete') options.store.delete(path);
+        else if (type === 'update') options.store.set(path, Object.assign({}, options.store.get(path) || {}, data));
+        else options.store.set(path, data);
+      }
+      return result;
+    };
+  }
   function authApi() {
     return {
+      currentUser: options && options.currentUser,
       useEmulator() {},
       onAuthStateChanged(callback) {
         callback({ uid: 'user-1', email: 'recorder@example.test', displayName: 'Recorder' });
@@ -220,6 +280,80 @@ async function main() {
   assert.strictEqual(html.slice(uiStart, uiEnd).includes('ensureSharedLocationsMeta'), false);
   assert.ok(html.includes('body.cloud-official #driveStatus'));
   console.log('ok - cloud render does not copy Drive display defaults into records');
+  assert.ok(html.includes('ChurchModel.applyAttendanceEdit(state, service.id'));
+  await attendanceBrowserTest();
+}
+
+async function attendanceBrowserTest() {
+  const store = new Map();
+  const harness = installClient({
+    seed: {
+      members: [{
+        id: 'member-a',
+        firstName: 'Test',
+        lastName: 'Member A',
+        status: 'Active',
+        membershipCategory: 'Member',
+        revision: 1
+      }],
+      services: [{
+        id: 'svc-test',
+        date: '2026-12-06',
+        type: 'Sabbath Service',
+        title: 'TEST – Sabbath Service',
+        revision: 1
+      }]
+    },
+    store,
+    currentUser: { uid: 'user-1' }
+  });
+  await harness.context.ChurchCloud.boot({
+    getState: harness.getState,
+    setState: harness.setState,
+    freshState: () => ChurchModel.emptyShell(),
+    render() {},
+    showToast(message) { harness.toasts.push(message); },
+    isAttendanceEditorOpen: () => true,
+    exportBackup() {}
+  });
+  await flush();
+
+  const detached = harness.getState().services.find((service) => service.id === 'svc-test');
+  harness.setState(ChurchModel.clone(harness.getState()));
+  const saved = ChurchModel.applyAttendanceEdit(harness.getState(), 'svc-test', {
+    official: true,
+    baselineIds: [],
+    checkedIds: ['member-a'],
+    latestIds: [],
+    recordedAt: '2026-12-06T15:00:00.000Z'
+  });
+  assert.ok(saved);
+  assert.deepStrictEqual(detached.attendedBy, []);
+  assert.deepStrictEqual(harness.getState().services.find((service) => service.id === 'svc-test').attendedBy, ['member-a']);
+  const cloud = harness.context.ChurchCloud;
+  const ops = cloud.pendingOps().filter((op) => op.collection === 'attendance');
+  assert.strictEqual(ops.length, 2);
+  cloud.afterLocalSave();
+  assert.strictEqual(cloud.queueToast('Attendance saved'), true);
+  assert.deepStrictEqual(harness.toasts, []);
+  await flush();
+  assert.deepStrictEqual(harness.toasts, ['Attendance saved']);
+
+  const entryId = ChurchModel.attendanceDocId('svc-test', 'member-a');
+  const markerId = ChurchModel.attendanceMarkerId('svc-test');
+  assert.strictEqual(store.get('attendance/' + entryId).present, true);
+  assert.strictEqual(store.get('attendance/' + entryId).revision, 1);
+  assert.strictEqual(store.get('attendance/' + markerId).kind, 'marker');
+  assert.strictEqual([...store.keys()].filter((key) => key.startsWith('attendance/')).length, 2);
+
+  harness.toasts.length = 0;
+  cloud.afterLocalSave();
+  assert.strictEqual(cloud.queueToast('Attendance saved'), true);
+  await flush();
+  assert.deepStrictEqual(harness.toasts, []);
+  assert.strictEqual(store.get('attendance/' + entryId).revision, 1);
+  assert.strictEqual([...store.keys()].filter((key) => key.startsWith('attendance/')).length, 2);
+  console.log('ok - attendance save waits for acknowledgement and retry does not duplicate');
 }
 
 main().catch((err) => {

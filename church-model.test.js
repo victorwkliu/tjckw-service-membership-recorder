@@ -306,6 +306,48 @@ run('two recorders can mark different people at the same service', () => {
   assert.ok(afternoon.attendanceRecordedAt);
 });
 
+run('attendance save updates the current service after a snapshot replaces the old one', () => {
+  const opened = {
+    services: [{ id: 'svc-test', date: '2026-12-06', type: 'Sabbath Service', attendedBy: [], attendance: 0 }],
+    members: [{ id: 'member-a', firstName: 'Test', lastName: 'Member A', status: 'Active', membershipCategory: 'Member' }]
+  };
+  const detached = opened.services[0];
+  const live = Model.clone(opened);
+  const saved = Model.applyAttendanceEdit(live, 'svc-test', {
+    official: true,
+    baselineIds: [],
+    checkedIds: ['member-a'],
+    latestIds: [],
+    recordedAt: '2026-12-06T15:00:00.000Z'
+  });
+  assert.ok(saved);
+  assert.deepStrictEqual(detached.attendedBy, []);
+  assert.deepStrictEqual(live.services[0].attendedBy, ['member-a']);
+  assert.strictEqual(live.services[0].attendance, 1);
+  const ops = Model.planWrites(opened, live, {}).ops.filter((op) => op.collection === 'attendance');
+  const entryId = Model.attendanceDocId('svc-test', 'member-a');
+  const markerId = Model.attendanceMarkerId('svc-test');
+  assert.deepStrictEqual(ops.map((op) => op.id).sort(), [entryId, markerId].sort());
+  const server = {};
+  assert.strictEqual(commit(server, ops, ctx('admin')).ok, true);
+  assert.strictEqual(commit(server, ops, ctx('admin')).ok, true);
+  assert.strictEqual(Object.keys(server).filter((key) => key.startsWith('attendance/')).length, 2);
+  assert.strictEqual(server['attendance/' + entryId].present, true);
+  assert.strictEqual(server['attendance/' + entryId].revision, 1);
+  assert.strictEqual(server['attendance/' + markerId].kind, 'marker');
+  server['services/svc-test'] = { date: '2026-12-06', type: 'Sabbath Service', revision: 1 };
+  server['members/member-a'] = {
+    firstName: 'Test', lastName: 'Member A', status: 'Active', membershipCategory: 'Member', revision: 1
+  };
+  const viewed = Model.stateFromServerDocs(server, Model.emptyShell());
+  const service = viewed.services.find((row) => row.id === 'svc-test');
+  assert.deepStrictEqual(service.attendedBy, ['member-a']);
+  assert.ok(service.attendanceRecordedAt);
+  const revisions = {};
+  for (const [key, doc] of Object.entries(server)) revisions[key] = doc.revision;
+  assert.deepStrictEqual(Model.planWrites(viewed, Model.clone(viewed), revisions).ops, []);
+});
+
 run('attendance checkboxes stay put for untouched people and keep the local toggle', () => {
   const merged = Model.mergeAttendanceToggle({
     baselineIds: ['m1'],
