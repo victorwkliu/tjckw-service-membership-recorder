@@ -1,0 +1,14 @@
+# Local Firebase web config (public keys still stay out of git until the church project exists)
+firebase-config.js
+
+# Emulator and dependency output
+.firebase/
+node_modules/
+npm-debug.log*
+firebase-debug.log*
+
+# Official church records and private backups — never commit these
+church-recorder-data.json
+church-recorder-backup-*.json
+church-recorder-unsaved-*.json
+*-private-backup*.json

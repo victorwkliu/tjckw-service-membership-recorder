@@ -1,0 +1,948 @@
+/**
+ * Browser adapter: Firebase Auth, Firestore listeners, and per-record saves.
+ * Depends on window.ChurchModel and the Firebase compat SDK (loaded on demand).
+ */
+(function () {
+  'use strict';
+
+  const SDK = '11.10.0';
+  const DEMO_CONFIG = {
+    apiKey: 'demo-api-key',
+    authDomain: 'demo-tjckw-recorder.firebaseapp.com',
+    projectId: 'demo-tjckw-recorder',
+    appId: 'demo-tjckw-recorder'
+  };
+
+  const COLLECTION_NAMES = ['members', 'families', 'familyMembers', 'services', 'boardMinutes'];
+
+  const hooks = {
+    getState: () => ({}),
+    setState: () => {},
+    freshState: () => ({}),
+    render: () => {},
+    showToast: () => {},
+    isAttendanceEditorOpen: () => false,
+    exportBackup: () => {}
+  };
+
+  const cache = {
+    members: new Map(),
+    families: new Map(),
+    familyMembers: new Map(),
+    services: new Map(),
+    attendance: new Map(),
+    boardMinutes: new Map(),
+    settings: new Map(),
+    users: new Map()
+  };
+
+  let official = false;
+  let emulator = false;
+  let db = null;
+  let auth = null;
+  let user = null;
+  let acked = null;
+  let revisions = {};
+  let ready = false;
+  let saving = false;
+  let snapshotPaused = false;
+  let buffered = false;
+  let started = false;
+  let keepAttendanceUi = false;
+  let conflictOpen = false;
+  let lastSyncAt = '';
+  let lastError = '';
+  let status = 'offline';
+  let online = typeof navigator === 'undefined' ? true : navigator.onLine;
+  let toastArmed = false;
+  const toastQueue = [];
+  const unsubs = [];
+  const loadedAttendanceServices = new Set();
+  let coveredFrom = '';
+  let coveredTo = '';
+  let usage = { reads: 0, writes: 0, deletes: 0 };
+  let userUnsub = null;
+  let attendanceUnsub = null;
+  const initialSeen = new Set();
+
+  function isOfficialMode() { return official; }
+  function isReady() { return ready; }
+  function getUser() { return user; }
+  function getAckedState() { return acked; }
+  function shouldKeepAttendanceUi() { return keepAttendanceUi; }
+  function hasPending() {
+    if (!official || !acked) return false;
+    try {
+      return ChurchModel.planWrites(acked, hooks.getState(), revisions).ops.length > 0;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  function loadScript(src) {
+    return new Promise((resolve, reject) => {
+      const existing = document.querySelector('script[src="' + src + '"]');
+      if (existing) {
+        existing.addEventListener('load', () => resolve());
+        existing.addEventListener('error', () => reject(new Error('Could not load ' + src)));
+        if (existing.dataset.loaded === '1') resolve();
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = src;
+      script.onload = () => { script.dataset.loaded = '1'; resolve(); };
+      script.onerror = () => reject(new Error('Could not load ' + src));
+      document.head.appendChild(script);
+    });
+  }
+
+  function wantsOfficial() {
+    const params = new URLSearchParams(location.search);
+    if (params.get('sandbox') === '1' || sessionStorage.getItem('church.cloud.sandbox') === '1') return false;
+    const host = location.hostname;
+    if (params.get('emulator') === '1' || host === 'localhost' || host === '127.0.0.1') return true;
+    return !!(window.FIREBASE_WEB_CONFIG && window.FIREBASE_WEB_CONFIG.projectId);
+  }
+
+  function useEmulatorNow() {
+    const params = new URLSearchParams(location.search);
+    const host = location.hostname;
+    return params.get('emulator') === '1' || host === 'localhost' || host === '127.0.0.1';
+  }
+
+  function showGate(message, detail) {
+    const gate = document.getElementById('authGate');
+    const msg = document.getElementById('authGateMessage');
+    const extra = document.getElementById('authGateDetail');
+    if (msg) msg.textContent = message || '';
+    if (extra) extra.textContent = detail || '';
+    if (gate) gate.classList.remove('hidden');
+    const sandbox = document.getElementById('btnUseLocalSandbox');
+    if (sandbox) sandbox.classList.toggle('hidden', location.protocol === 'https:' && location.hostname.endsWith('github.io'));
+  }
+
+  function hideGate() {
+    document.getElementById('authGate')?.classList.add('hidden');
+  }
+
+  function formatSync(iso) {
+    if (!iso) return 'Last sync: —';
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) return 'Last sync: —';
+    return 'Last sync: ' + date.toLocaleString('en-CA', {
+      timeZone: 'America/Toronto',
+      month: 'short',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: '2-digit'
+    });
+  }
+
+  function updateHeader() {
+    const bar = document.getElementById('cloudStatusBar');
+    if (bar) bar.classList.toggle('hidden', !official);
+    const userLine = document.getElementById('cloudUserLine');
+    const connLine = document.getElementById('cloudConnLine');
+    const saveLine = document.getElementById('cloudSaveLine');
+    const syncLine = document.getElementById('cloudSyncLine');
+    const errorLine = document.getElementById('cloudErrorLine');
+    const retry = document.getElementById('btnCloudRetry');
+    if (!official) return;
+    if (userLine) {
+      userLine.textContent = user
+        ? (user.displayName || user.email || 'Signed in') + (user.roles && user.roles.length ? ' · ' + user.roles.join(', ') : '')
+        : 'Not signed in';
+    }
+    if (connLine) connLine.textContent = !user ? 'Sign-in required' : (!online ? 'Offline' : (ready ? 'Connected' : 'Connecting'));
+    const pending = hasPending() || status === 'saving' || status === 'error';
+    if (saveLine) {
+      if (status === 'saving') saveLine.textContent = 'Saving…';
+      else if (status === 'error') saveLine.textContent = 'Unsaved changes';
+      else if (hasPending()) saveLine.textContent = 'Unsaved changes';
+      else saveLine.textContent = 'Saved';
+    }
+    if (syncLine) syncLine.textContent = formatSync(lastSyncAt);
+    if (errorLine) {
+      errorLine.textContent = lastError || '';
+      errorLine.classList.toggle('hidden', !lastError);
+    }
+    if (retry) retry.classList.toggle('hidden', status !== 'error' && !hasPending());
+    const project = document.getElementById('cloudProjectLine');
+    const region = document.getElementById('cloudRegionLine');
+    const usageLine = document.getElementById('cloudUsageLine');
+    if (project) {
+      const id = (db && db.app && db.app.options && db.app.options.projectId) || '';
+      project.textContent = (emulator ? 'Emulator' : 'Cloud') + (id ? ' · ' + id : '');
+    }
+    if (region) region.textContent = emulator ? 'Local emulator (production target: Toronto)' : ChurchModel.FIRESTORE_REGION_LABEL;
+    if (usageLine) {
+      usageLine.textContent = usage.reads + ' reads · ' + usage.writes + ' writes · ' + usage.deletes + ' deletes this session';
+    }
+    renderUsers();
+  }
+
+  function renderUsers() {
+    const host = document.getElementById('cloudUsersList');
+    if (!host) return;
+    if (!user || !ChurchModel.isAdmin(user)) {
+      host.innerHTML = '<p class="text-sm text-slate-500">An administrator can approve accounts and assign roles here.</p>';
+      return;
+    }
+    const rows = [...cache.users.values()].sort((a, b) => String(a.email || '').localeCompare(String(b.email || '')));
+    if (!rows.length) {
+      host.innerHTML = '<p class="text-sm text-slate-500">No accounts have signed in yet.</p>';
+      return;
+    }
+    host.innerHTML = rows.map((row) => {
+      const roles = ChurchModel.ROLE_LIST.map((role) =>
+        '<label class="mr-3 text-xs"><input type="checkbox" data-role="' + role + '" data-uid="' + row.uid + '"' + (row.roles && row.roles.includes(role) ? ' checked' : '') + '> ' + role + '</label>'
+      ).join('');
+      return '<div class="rounded-xl border p-3" data-user="' + row.uid + '">' +
+        '<div class="text-sm font-medium">' + (row.displayName || row.email || row.uid) + '</div>' +
+        '<div class="text-xs text-slate-500">' + (row.email || '') + ' · ' + row.status + '</div>' +
+        '<div class="mt-2">' + roles + '</div>' +
+        '<div class="mt-2 flex gap-2">' +
+          '<button type="button" class="rounded-lg border px-2 py-1 text-xs" data-approve="' + row.uid + '">Approve</button>' +
+          '<button type="button" class="rounded-lg border px-2 py-1 text-xs" data-disable="' + row.uid + '">Disable</button>' +
+        '</div></div>';
+    }).join('');
+    host.querySelectorAll('[data-approve]').forEach((btn) => btn.addEventListener('click', () => updateManagedUser(btn.getAttribute('data-approve'), 'approved')));
+    host.querySelectorAll('[data-disable]').forEach((btn) => btn.addEventListener('click', () => updateManagedUser(btn.getAttribute('data-disable'), 'disabled')));
+  }
+
+  function selectedRoles(uid) {
+    return [...document.querySelectorAll('#cloudUsersList input[data-uid="' + uid + '"]:checked')].map((el) => el.getAttribute('data-role'));
+  }
+
+  async function updateManagedUser(uid, statusValue) {
+    if (!db || !ChurchModel.isAdmin(user)) return;
+    const roles = selectedRoles(uid);
+    try {
+      await db.runTransaction(async (tx) => {
+        const ref = db.collection('users').doc(uid);
+        const snap = await tx.get(ref);
+        usage.reads += 1;
+        if (!snap.exists) return;
+        tx.update(ref, {
+          status: statusValue,
+          roles,
+          revision: Number(snap.data().revision || 0) + 1,
+          updatedAt: new Date().toISOString(),
+          updatedBy: auth.currentUser.uid
+        });
+        usage.writes += 1;
+      });
+      hooks.showToast('User access updated');
+    } catch (err) {
+      lastError = err.message || 'Could not update that user';
+      updateHeader();
+    }
+  }
+
+  function serverDocs() {
+    const docs = {};
+    for (const name of COLLECTION_NAMES) {
+      cache[name].forEach((data, id) => { docs[name + '/' + id] = data; });
+    }
+    cache.settings.forEach((data, id) => { docs['settings/' + id] = data; });
+    return docs;
+  }
+
+  function serverState() {
+    const remote = ChurchModel.stateFromServerDocs(serverDocs(), hooks.freshState());
+    for (const service of remote.services || []) {
+      if (!loadedAttendanceServices.has(service.id)) continue;
+      const rows = [...cache.attendance.values()].filter((row) => row && row.serviceId === service.id && row.kind === 'entry' && row.present);
+      const active = new Set((remote.members || []).map((member) => member.id));
+      service.attendedBy = rows.map((row) => row.memberId).filter((id) => active.has(id)).sort();
+      service.attendance = service.attendedBy.length;
+      const marker = [...cache.attendance.values()].find((row) => row && row.kind === 'marker' && row.serviceId === service.id);
+      if (marker || rows.length) service.attendanceRecordedAt = (marker && marker.recordedAt) || service.attendanceRecordedAt || '';
+    }
+    return remote;
+  }
+
+  function syncRevisionsFromCache() {
+    for (const name of COLLECTION_NAMES.concat(['settings', 'attendance'])) {
+      const map = cache[name];
+      if (!map) continue;
+      map.forEach((data, id) => {
+        if (data && data.revision) revisions[name + '/' + id] = Number(data.revision);
+      });
+    }
+  }
+
+  function renderApp(options) {
+    keepAttendanceUi = !!(options && options.keepAttendance);
+    hooks.render();
+    keepAttendanceUi = false;
+    applyRoleGuards();
+    updateHeader();
+    if (pendingVerify) {
+      const check = ChurchModel.verifyImport(pendingVerify, hooks.getState());
+      pendingVerify = null;
+      if (check.ok) hooks.showToast('Import verified. Counts and relationships match the file.');
+      else hooks.showToast('Import saved, but verification found differences. Export a backup and review before relying on it.');
+      lastError = check.ok ? '' : check.errors.slice(0, 3).join(' ');
+    }
+  }
+
+  function applyServerSnapshot() {
+    const remote = serverState();
+    if (!acked) {
+      acked = ChurchModel.clone(remote);
+      hooks.setState(ChurchModel.clone(remote));
+      syncRevisionsFromCache();
+      renderApp();
+      return;
+    }
+    const rebased = ChurchModel.rebaseOntoServer(acked, remote, hooks.getState(), revisions);
+    acked = rebased.acked;
+    hooks.setState(rebased.local);
+    syncRevisionsFromCache();
+    const editing = hooks.isAttendanceEditorOpen && hooks.isAttendanceEditorOpen();
+    renderApp({ keepAttendance: editing });
+    if (!saving && rebased.pending.length === 0 && status !== 'error') {
+      status = 'saved';
+      lastSyncAt = lastSyncAt || new Date().toISOString();
+    }
+  }
+
+  function onSnapshot(name, snap) {
+    const changes = snap.docChanges();
+    usage.reads += changes.length;
+    changes.forEach((change) => {
+      if (change.type === 'removed') cache[name].delete(change.doc.id);
+      else cache[name].set(change.doc.id, change.doc.data());
+    });
+    if (snap.metadata && snap.metadata.fromCache && !navigator.onLine) online = false;
+    if (snap.metadata && !snap.metadata.fromCache) online = navigator.onLine;
+    if (snapshotPaused) buffered = true;
+    else if (ready) applyServerSnapshot();
+  }
+
+  function stopListeners() {
+    while (unsubs.length) {
+      const unsub = unsubs.pop();
+      try { unsub(); } catch (err) { /* already stopped */ }
+    }
+    if (attendanceUnsub) {
+      try { attendanceUnsub(); } catch (err) { /* already stopped */ }
+      attendanceUnsub = null;
+    }
+    initialSeen.clear();
+  }
+
+  function noteInitial(name) {
+    if (initialSeen.has(name)) return;
+    initialSeen.add(name);
+    if (initialSeen.size === COLLECTION_NAMES.length + 1) finishInitialLoad();
+  }
+
+  function startDataListeners() {
+    if (started) return;
+    started = true;
+    showGate('Loading church records…', 'Individual records sync after the first snapshot.');
+    for (const name of COLLECTION_NAMES) {
+      unsubs.push(db.collection(name).onSnapshot((snap) => {
+        onSnapshot(name, snap);
+        noteInitial(name);
+      }, (err) => {
+        lastError = err.message || 'Could not listen to ' + name;
+        status = 'error';
+        updateHeader();
+      }));
+    }
+    unsubs.push(db.collection('settings').doc('app').onSnapshot((snap) => {
+      usage.reads += 1;
+      if (snap.exists) cache.settings.set('app', snap.data());
+      else cache.settings.delete('app');
+      const known = initialSeen.has('settings');
+      noteInitial('settings');
+      if (known && ready && !snapshotPaused) applyServerSnapshot();
+    }, (err) => {
+      lastError = err.message || 'Could not listen to settings';
+      status = 'error';
+      updateHeader();
+    }));
+    if (ChurchModel.isAdmin(user)) {
+      unsubs.push(db.collection('users').onSnapshot((snap) => {
+        usage.reads += snap.docChanges().length;
+        snap.docChanges().forEach((change) => {
+          if (change.type === 'removed') cache.users.delete(change.doc.id);
+          else cache.users.set(change.doc.id, { uid: change.doc.id, ...change.doc.data() });
+        });
+        renderUsers();
+      }));
+    }
+  }
+
+  async function finishInitialLoad() {
+    try {
+      await hydrateAttendance();
+      ready = true;
+      online = navigator.onLine;
+      status = 'saved';
+      hideGate();
+      applyServerSnapshot();
+      lastSyncAt = new Date().toISOString();
+      updateHeader();
+    } catch (err) {
+      ready = false;
+      lastError = err.message || 'Could not load attendance';
+      showGate('Church records did not finish loading.', lastError);
+      updateHeader();
+    }
+  }
+
+  async function hydrateAttendance() {
+    const dates = [...cache.services.values()].map((service) => service && service.date).filter(Boolean).sort();
+    if (!dates.length) return;
+    await ensureRange(dates[0], dates[dates.length - 1]);
+  }
+
+  async function ensureRange(from, to) {
+    if (!db || !from || !to) return;
+    if (coveredFrom && from >= coveredFrom && to <= coveredTo) return;
+    const snap = await db.collection('attendance').where('serviceDate', '>=', from).where('serviceDate', '<=', to).get();
+    usage.reads += snap.size;
+    snap.forEach((doc) => cache.attendance.set(doc.id, doc.data()));
+    coveredFrom = !coveredFrom || from < coveredFrom ? from : coveredFrom;
+    coveredTo = !coveredTo || to > coveredTo ? to : coveredTo;
+    cache.services.forEach((service, id) => {
+      if (service && service.date && service.date >= coveredFrom && service.date <= coveredTo) loadedAttendanceServices.add(id);
+    });
+    if (ready && !snapshotPaused) applyServerSnapshot();
+  }
+
+  function watchAttendance(serviceId) {
+    if (!db || !serviceId || !official) return;
+    loadedAttendanceServices.add(serviceId);
+    if (attendanceUnsub) {
+      try { attendanceUnsub(); } catch (err) { /* replace */ }
+    }
+    attendanceUnsub = db.collection('attendance').where('serviceId', '==', serviceId).onSnapshot((snap) => {
+      onSnapshot('attendance', snap);
+    }, (err) => {
+      lastError = err.message || 'Attendance sync failed';
+      updateHeader();
+    });
+  }
+
+  function serverAttendanceIds(serviceId) {
+    return [...cache.attendance.values()]
+      .filter((row) => row && row.serviceId === serviceId && row.kind === 'entry' && row.present)
+      .map((row) => row.memberId)
+      .sort();
+  }
+
+  async function commitGroup(ops, force) {
+    return db.runTransaction(async (tx) => {
+      const serverMap = {};
+      const refs = {};
+      for (const op of ops) {
+        const key = op.collection + '/' + op.id;
+        if (refs[key]) continue;
+        const ref = db.collection(op.collection).doc(String(op.id));
+        refs[key] = ref;
+        const snap = await tx.get(ref);
+        usage.reads += 1;
+        serverMap[key] = snap.exists ? snap.data() : null;
+      }
+      const result = ChurchModel.evaluateGroup(serverMap, ops, {
+        now: new Date().toISOString(),
+        actorUid: auth.currentUser ? auth.currentUser.uid : '',
+        force: !!force
+      });
+      if (!result.ok) {
+        const err = new Error('Another person saved the same field.');
+        err.code = 'conflict';
+        err.conflicts = result.conflicts;
+        throw err;
+      }
+      let auditRef = null;
+      let auditExists = false;
+      if (result.audit && result.writes.length && ChurchModel.canAppendAudit(user)) {
+        auditRef = db.collection('auditLogs').doc(result.audit.id);
+        const auditSnap = await tx.get(auditRef);
+        usage.reads += 1;
+        auditExists = auditSnap.exists;
+      }
+      for (const write of result.writes) {
+        const ref = refs[write.collection + '/' + write.id] || db.collection(write.collection).doc(String(write.id));
+        if (write.type === 'set') tx.set(ref, write.data);
+        else if (write.type === 'delete') tx.delete(ref);
+        else tx.update(ref, write.data);
+        usage.writes += 1;
+        if (write.data && write.data.revision) revisions[write.collection + '/' + write.id] = write.data.revision;
+      }
+      if (auditRef && !auditExists) {
+        tx.set(auditRef, result.audit);
+        usage.writes += 1;
+      }
+      return result;
+    });
+  }
+
+  function showConflict(conflicts) {
+    conflictOpen = true;
+    status = 'error';
+    lastError = 'A field you edited was also changed by someone else.';
+    const body = document.getElementById('conflictBody');
+    const modal = document.getElementById('conflictModal');
+    if (body) {
+      body.innerHTML = (conflicts || []).map((item) =>
+        '<div class="rounded-xl border p-3 text-sm">' +
+          '<div class="font-medium">' + ChurchModel.fieldLabel(item.field) + '</div>' +
+          '<div class="mt-1 text-slate-600">Original: ' + displayValue(item.original) + '</div>' +
+          '<div class="text-slate-600">Current: ' + displayValue(item.current) + '</div>' +
+          '<div class="text-slate-900">Yours: ' + displayValue(item.proposed) + '</div>' +
+        '</div>'
+      ).join('');
+    }
+    if (modal) {
+      modal.classList.remove('hidden');
+      modal.dataset.force = '0';
+    }
+    window.__churchConflicts = conflicts || [];
+    updateHeader();
+  }
+
+  function applyConflictCurrent(local, item) {
+    const field = String(item.field || '');
+    const dot = field.indexOf('.');
+    const write = (record) => {
+      if (!record || field === '*') return;
+      if (dot === -1) record[field] = item.current;
+      else {
+        const parent = field.slice(0, dot);
+        const child = field.slice(dot + 1);
+        record[parent] = { ...(record[parent] || {}), [child]: item.current };
+      }
+    };
+    if (item.collection === 'members') write((local.members || []).find((row) => row.id === item.id));
+    else if (item.collection === 'services') write((local.services || []).find((row) => row.id === item.id));
+    else if (item.collection === 'families') write((local.families || []).find((row) => row.id === item.id));
+    else if (item.collection === 'boardMinutes') write((local.boardMinutes || []).find((row) => row.id === item.id));
+    else if (item.collection === 'attendance' && field === 'present') {
+      const parts = String(item.id).split('__');
+      const service = (local.services || []).find((row) => row.id === parts[1]);
+      if (!service) return;
+      const present = new Set(service.attendedBy || []);
+      if (item.current) present.add(parts[2]);
+      else present.delete(parts[2]);
+      service.attendedBy = [...present];
+      service.attendance = service.attendedBy.length;
+    }
+  }
+
+  function displayValue(value) {
+    if (value == null || value === '') return '—';
+    if (typeof value === 'object') return JSON.stringify(value);
+    return String(value);
+  }
+
+  async function persist(force) {
+    if (!official || !ready || !user || !ChurchModel.userIsApproved(user)) return;
+    if (!navigator.onLine) {
+      online = false;
+      status = 'error';
+      lastError = 'You are offline. Official saves need a connection. Your edits are still in this browser.';
+      updateHeader();
+      return;
+    }
+    const local = hooks.getState();
+    const ops = ChurchModel.planWrites(acked || ChurchModel.emptyShell(), local, revisions).ops;
+    if (!ops.length) {
+      status = 'saved';
+      lastError = '';
+      flushToast();
+      updateHeader();
+      return;
+    }
+    const denied = ChurchModel.deniedOps(user, ops);
+    if (denied.length) {
+      hooks.setState(ChurchModel.clone(acked || hooks.freshState()));
+      hooks.showToast('Your role cannot save that change. The edit was not kept.');
+      renderApp();
+      return;
+    }
+    snapshotPaused = true;
+    saving = true;
+    status = 'saving';
+    updateHeader();
+    try {
+      for (const group of ChurchModel.partitionOps(ops)) {
+        await commitGroup(group, force);
+      }
+      acked = ChurchModel.clone(hooks.getState());
+      status = 'saved';
+      lastError = '';
+      lastSyncAt = new Date().toISOString();
+      conflictOpen = false;
+      document.getElementById('conflictModal')?.classList.add('hidden');
+      flushToast();
+    } catch (err) {
+      toastQueue.length = 0;
+      toastArmed = false;
+      if (err && err.code === 'conflict') showConflict(err.conflicts || []);
+      else {
+        status = 'error';
+        lastError = (err && err.message) || 'Save failed';
+        hooks.showToast('Save failed. Your edits are still here. Retry save when you are ready.');
+      }
+    } finally {
+      saving = false;
+      snapshotPaused = false;
+      updateHeader();
+      if (buffered) {
+        buffered = false;
+        applyServerSnapshot();
+      }
+      if (!conflictOpen && status !== 'error' && hasPending()) persist(false);
+    }
+  }
+
+  function afterLocalSave() {
+    if (!official) return;
+    toastArmed = true;
+    status = navigator.onLine ? 'saving' : 'error';
+    if (!navigator.onLine) {
+      lastError = 'You are offline. Official saves need a connection. Your edits are still in this browser.';
+      updateHeader();
+      return;
+    }
+    saveChain = saveChain.then(() => persist(false)).catch((err) => {
+      lastError = err.message || 'Save failed';
+      status = 'error';
+      updateHeader();
+    });
+  }
+
+  function queueToast(msg) {
+    if (!official || !toastArmed) return false;
+    toastQueue.push(msg);
+    return true;
+  }
+
+  function armDeferral() { toastArmed = true; }
+
+  function flushToast() {
+    toastArmed = false;
+    const msg = toastQueue.pop();
+    toastQueue.length = 0;
+    if (msg) hooks.showToast(msg);
+  }
+
+  async function ensureProfile(firebaseUser) {
+    const ref = db.collection('users').doc(firebaseUser.uid);
+    const snap = await ref.get();
+    usage.reads += 1;
+    if (!snap.exists) {
+      const profile = ChurchModel.pendingProfile({
+        uid: firebaseUser.uid,
+        email: firebaseUser.email || '',
+        displayName: firebaseUser.displayName || ''
+      }, new Date().toISOString());
+      await ref.set(profile);
+      usage.writes += 1;
+    }
+  }
+
+  async function signIn() {
+    const provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    await auth.signInWithPopup(provider);
+  }
+
+  async function signOut() {
+    stopListeners();
+    started = false;
+    ready = false;
+    acked = null;
+    user = null;
+    if (auth) await auth.signOut();
+    hooks.setState(hooks.freshState());
+    hooks.render();
+    showGate('Sign in with an authorized Google account.');
+    updateHeader();
+  }
+
+  function applyRoleGuards() {
+    if (!official || !user) return;
+    const members = ChurchModel.canWrite(user, 'members');
+    const services = ChurchModel.canWrite(user, 'services');
+    const attendance = ChurchModel.canWrite(user, 'attendance');
+    const settings = ChurchModel.canWrite(user, 'settings');
+    const admin = ChurchModel.isAdmin(user);
+    setFormEnabled('serviceForm', services);
+    setFormEnabled('memberForm', members);
+    ['btnDeleteService', 'btnAddServiceType'].forEach((id) => setEnabled(id, services || settings));
+    ['btnDeleteMember', 'btnCreateFamily', 'btnReviewDuplicates'].forEach((id) => setEnabled(id, members));
+    ['btnSaveAttendance', 'btnAttMarkAll', 'btnAttClearAll'].forEach((id) => setEnabled(id, attendance));
+    ['btnAddServiceType', 'btnAddGroup', 'btnAddMemberStatus', 'btnAddMembershipCategory', 'btnSaveDataLocations'].forEach((id) => setEnabled(id, settings));
+    document.querySelectorAll('#memberCorporateVotingPanel input, #memberCorporateVotingPanel select, #memberCorporateVotingPanel textarea').forEach((el) => {
+      el.disabled = !admin;
+    });
+    const importPanel = document.getElementById('cloudImportPanel');
+    const userPanel = document.getElementById('cloudUsersPanel');
+    if (importPanel) importPanel.classList.toggle('opacity-60', !admin);
+    if (userPanel) userPanel.classList.toggle('hidden', !admin);
+    const quick = document.getElementById('btnQuickAdd');
+    if (quick) quick.disabled = !(members || services);
+  }
+
+  function setEnabled(id, enabled) {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !enabled;
+  }
+
+  function setFormEnabled(id, enabled) {
+    const form = document.getElementById(id);
+    if (!form) return;
+    form.querySelectorAll('input, select, textarea, button').forEach((el) => {
+      if (el.id === 'btnCancelEdit') return;
+      el.disabled = !enabled;
+    });
+  }
+
+  function openMigrationPreview(json, filename) {
+    const report = ChurchModel.analyzeImport(json);
+    const plan = report.state ? ChurchModel.planImport(acked || hooks.freshState(), report.state, revisions) : { ops: [] };
+    const host = document.getElementById('cloudImportPreview');
+    if (host) {
+      const counts = report.counts || {};
+      host.innerHTML = '<div class="text-sm"><strong>' + (filename || 'JSON') + '</strong></div>' +
+        '<div class="mt-2 text-sm">Members ' + (counts.members || 0) +
+        ' · Families ' + (counts.families || 0) +
+        ' · Services ' + (counts.services || 0) +
+        ' · Attendance marks ' + (counts.attendance || 0) +
+        ' · Board minutes ' + (counts.boardMinutes || 0) + '</div>' +
+        '<div class="mt-2 text-sm">Writes if imported: ' + plan.ops.length + '. A second import of the same file does not create duplicates.</div>' +
+        (report.errors.length ? '<div class="mt-2 text-sm text-rose-700">' + report.errors.join('<br>') + '</div>' : '') +
+        (report.warnings.length ? '<div class="mt-2 text-sm text-amber-800">' + report.warnings.slice(0, 8).join('<br>') + '</div>' : '');
+    }
+    window.__churchImportJson = report.ok ? report.state : null;
+    return report;
+  }
+
+  async function commitImport(dryRun) {
+    if (!ChurchModel.canWrite(user, 'migration')) {
+      hooks.showToast('Only an administrator can import official JSON.');
+      return;
+    }
+    const json = window.__churchImportJson;
+    if (!json) {
+      hooks.showToast('Choose a valid JSON file first.');
+      return;
+    }
+    const report = openMigrationPreview(json, 'selected file');
+    if (!report.ok) return;
+    if (dryRun) {
+      hooks.showToast('Dry run only. Nothing was written.');
+      return;
+    }
+    const plan = ChurchModel.planImport(acked || hooks.freshState(), report.state, revisions);
+    snapshotPaused = true;
+    try {
+      for (const group of ChurchModel.partitionOps(plan.ops)) {
+        await commitGroup(group, true);
+      }
+      pendingVerify = report.state;
+      lastSyncAt = new Date().toISOString();
+      status = 'saved';
+      hooks.showToast('Import saved. Waiting for verification from the live records.');
+    } catch (err) {
+      lastError = err.message || 'Import failed';
+      status = 'error';
+      hooks.showToast('Import failed. No partial duplicate was kept for records that did not save. You can retry.');
+    } finally {
+      snapshotPaused = false;
+      if (buffered || ready) applyServerSnapshot();
+      updateHeader();
+    }
+  }
+
+  async function loadSyntheticSeed() {
+    const response = await fetch('synthetic/seed-church.json');
+    const json = await response.json();
+    openMigrationPreview(json, 'synthetic/seed-church.json');
+    await commitImport(false);
+  }
+
+  function bindUi() {
+    document.getElementById('btnGoogleSignIn')?.addEventListener('click', () => {
+      signIn().catch((err) => {
+        lastError = err.message || 'Google sign-in failed';
+        showGate('Google sign-in did not finish.', lastError);
+      });
+    });
+    document.getElementById('btnCloudSignOut')?.addEventListener('click', () => signOut());
+    document.getElementById('btnCloudRetry')?.addEventListener('click', () => {
+      status = 'saving';
+      lastError = '';
+      persist(false);
+    });
+    document.getElementById('btnUseLocalSandbox')?.addEventListener('click', () => {
+      sessionStorage.setItem('church.cloud.sandbox', '1');
+      location.href = location.pathname + '?sandbox=1';
+    });
+    document.getElementById('btnConflictKeepMine')?.addEventListener('click', () => persist(true));
+    document.getElementById('btnConflictKeepTheirs')?.addEventListener('click', () => {
+      const local = hooks.getState();
+      for (const item of window.__churchConflicts || []) applyConflictCurrent(local, item);
+      hooks.setState(local);
+      document.getElementById('conflictModal')?.classList.add('hidden');
+      conflictOpen = false;
+      hooks.showToast('Kept the saved value for the conflicting field. Your other edits are still here.');
+      persist(false);
+    });
+    document.getElementById('btnConflictClose')?.addEventListener('click', () => {
+      document.getElementById('conflictModal')?.classList.add('hidden');
+    });
+    document.getElementById('fileCloudImport')?.addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      event.target.value = '';
+      if (!file) return;
+      try {
+        const json = JSON.parse(await file.text());
+        openMigrationPreview(json, file.name);
+      } catch (err) {
+        hooks.showToast('That file is not valid JSON.');
+      }
+    });
+    document.getElementById('btnCloudDryRun')?.addEventListener('click', () => commitImport(true));
+    document.getElementById('btnCloudImport')?.addEventListener('click', () => {
+      const checked = document.getElementById('chkCloudDryRun');
+      commitImport(!!(checked && checked.checked));
+    });
+    document.getElementById('btnCloudSeed')?.addEventListener('click', () => {
+      loadSyntheticSeed().catch((err) => hooks.showToast(err.message || 'Could not load synthetic data'));
+    });
+    document.getElementById('btnCloudExport')?.addEventListener('click', () => {
+      if (hooks.exportBackup) hooks.exportBackup();
+    });
+    window.addEventListener('online', () => { online = true; updateHeader(); });
+    window.addEventListener('offline', () => {
+      online = false;
+      if (hasPending()) {
+        status = 'error';
+        lastError = 'Connection lost. Official saves need a connection. Your edits are still in this browser.';
+      }
+      updateHeader();
+    });
+  }
+
+  async function boot(clientHooks) {
+    Object.assign(hooks, clientHooks || {});
+    bindUi();
+    official = wantsOfficial();
+    if (official && !window.ChurchModel) {
+      showGate('church-model.js failed to load.', 'Keep church-model.js in the same folder as index.html, then refresh.');
+      return;
+    }
+    const bar = document.getElementById('cloudStatusBar');
+    if (bar) bar.classList.toggle('hidden', !official);
+    document.body.classList.toggle('cloud-official', official);
+    if (!official) {
+      hooks.render();
+      return;
+    }
+    emulator = useEmulatorNow();
+    hooks.setState(hooks.freshState());
+    hooks.render();
+    showGate('Sign in with an authorized Google account.', emulator
+      ? 'This browser is using the local Firebase emulators. Church records are not loaded until an approved account signs in.'
+      : 'Church records stay in Cloud Firestore. A new Google account cannot read them until an administrator approves it.');
+    const seedBtn = document.getElementById('btnCloudSeed');
+    if (seedBtn) seedBtn.classList.toggle('hidden', !emulator);
+    try {
+      await loadScript('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-app-compat.js');
+      await loadScript('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-auth-compat.js');
+      await loadScript('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-firestore-compat.js');
+      const config = emulator ? DEMO_CONFIG : window.FIREBASE_WEB_CONFIG;
+      if (!config || !config.projectId) {
+        showGate('Firebase is not configured yet.', 'Add firebase-config.js from the church project, or open this app on localhost to use the emulators.');
+        return;
+      }
+      if (!firebase.apps.length) firebase.initializeApp(config);
+      auth = firebase.auth();
+      db = firebase.firestore();
+      if (emulator) {
+        auth.useEmulator('http://127.0.0.1:9099', { disableWarnings: true });
+        db.useEmulator('127.0.0.1', 8080);
+      }
+      auth.onAuthStateChanged(async (firebaseUser) => {
+        if (!firebaseUser) {
+          user = null;
+          ready = false;
+          started = false;
+          stopListeners();
+          showGate('Sign in with an authorized Google account.', emulator
+            ? 'This browser is using the local Firebase emulators. Church records are not loaded until an approved account signs in.'
+            : 'A new Google account cannot read church records until an administrator approves it.');
+          updateHeader();
+          return;
+        }
+        try {
+          await ensureProfile(firebaseUser);
+        } catch (err) {
+          showGate('This account could not be registered.', err.message || '');
+          return;
+        }
+        if (userUnsub) {
+          try { userUnsub(); } catch (err) { /* replace */ }
+        }
+        userUnsub = db.collection('users').doc(firebaseUser.uid).onSnapshot((snap) => {
+          usage.reads += 1;
+          user = ChurchModel.normalizeUser(snap.exists ? { uid: snap.id, ...snap.data() } : { status: 'pending' }, {
+            uid: firebaseUser.uid,
+            email: firebaseUser.email || '',
+            displayName: firebaseUser.displayName || ''
+          });
+          updateHeader();
+          if (!ChurchModel.userIsApproved(user)) {
+            ready = false;
+            started = false;
+            stopListeners();
+            hooks.setState(hooks.freshState());
+            hooks.render();
+            showGate(user.status === 'disabled'
+              ? 'This account is disabled.'
+              : 'Signed in, but this account is not approved.',
+              'An administrator grants access from Settings after the first sign-in. Unapproved accounts cannot read church records.');
+            return;
+          }
+          startDataListeners();
+        }, (err) => {
+          showGate('Could not read your access profile.', err.message || '');
+        });
+      });
+    } catch (err) {
+      showGate('Firebase did not start.', (err && err.message) || 'Check the emulator or the Firebase web config.');
+    }
+    updateHeader();
+  }
+
+  window.ChurchCloud = {
+    boot,
+    isOfficialMode,
+    isReady,
+    getUser,
+    getAckedState,
+    afterLocalSave,
+    queueToast,
+    armDeferral,
+    hasPending,
+    retry: () => persist(false),
+    signOut,
+    openMigrationPreview,
+    ensureRange,
+    watchAttendance,
+    serverAttendanceIds,
+    shouldKeepAttendanceUi,
+    applyRoleGuards,
+    usage: () => ({ ...usage }),
+    backupFilename: (date) => ChurchModel.backupFilename(date)
+  };
+})();

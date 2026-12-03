@@ -1,0 +1,490 @@
+/**
+ * Acceptance tests for the Version 2 record model.
+ * Run: node church-model.test.js
+ */
+'use strict';
+
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const Model = require('./church-model.js');
+const Voters = require('./voter-eligibility.js');
+
+let failed = 0;
+
+function run(name, fn) {
+  try {
+    fn();
+    console.log('ok -', name);
+  } catch (err) {
+    failed += 1;
+    console.error('FAIL -', name);
+    console.error(err);
+  }
+}
+
+function ctx(uid, now) {
+  return { actorUid: uid, now: now || '2026-12-03T15:00:00.000Z' };
+}
+
+function commit(server, ops, who) {
+  const groups = Model.partitionOps(ops);
+  const applied = [];
+  for (const group of groups) {
+    const result = Model.evaluateGroup(server, group, who);
+    if (!result.ok) return { ok: false, conflicts: result.conflicts, server };
+    Model.applyResult(server, result);
+    applied.push(result);
+  }
+  return { ok: true, server, applied };
+}
+
+function sample() {
+  return {
+    version: 1,
+    serviceTypes: ['Sunday Morning', 'Sunday Afternoon'],
+    memberStatuses: ['Active', 'Inactive', 'Lost'],
+    membershipCategories: ['Member', 'True Seeker', 'Visiting Member'],
+    categories: [],
+    groups: ['Choir'],
+    families: [{
+      id: 'fam1',
+      displayName: 'Morgan Household',
+      primaryContactMemberId: 'm1',
+      notes: '',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z'
+    }],
+    familyMembers: [
+      { familyId: 'fam1', memberId: 'm1', relationshipRole: 'Primary contact', isPrimaryContact: true, joinedFamilyAt: '2026-01-01' },
+      { familyId: 'fam1', memberId: 'm2', relationshipRole: 'Spouse', isPrimaryContact: false, joinedFamilyAt: '2026-01-01' }
+    ],
+    meta: { driveFolderLabel: 'Google Drive → Synthetic', liveAppUrl: 'https://example.test/app' },
+    memberColumns: { name: true, phone: true },
+    voterReportColumns: { eligibility: true },
+    boardMinutes: [{
+      id: 'bm1',
+      date: '2026-03-01',
+      resolutionRef: 'BR-SYN-1',
+      title: 'Synthetic admission',
+      notes: '',
+      admittedMemberIds: ['m1']
+    }],
+    services: [
+      {
+        id: 's1',
+        date: '2026-11-01',
+        startTime: '10:00',
+        type: 'Sunday Morning',
+        title: 'Hope',
+        minister: 'Speaker A',
+        notes: '',
+        esscReportEntry: false,
+        esscBaptized: '',
+        esscHolySpirit: '',
+        esscCommunion: '',
+        attendedBy: ['m1'],
+        attendance: 1,
+        attendanceRecordedAt: '2026-11-01T15:00:00.000Z'
+      },
+      {
+        id: 's2',
+        date: '2026-11-01',
+        startTime: '14:00',
+        type: 'Sunday Afternoon',
+        title: 'Faith',
+        minister: 'Speaker B',
+        notes: '',
+        attendedBy: [],
+        attendance: 0
+      }
+    ],
+    members: [
+      {
+        id: 'm1',
+        firstName: 'Alex',
+        lastName: 'Morgan',
+        name: 'Alex Morgan',
+        chineseName: '',
+        phone: '+1 (555) 010-1001',
+        email: 'alex@example.test',
+        status: 'Active',
+        membershipCategory: 'Member',
+        group: 'Choir',
+        familyId: 'fam1',
+        family: 'Morgan Household',
+        baptismDate: '2010-05-01',
+        holySpiritDate: '',
+        joined: '2010-05',
+        street: '1 Synthetic Ave',
+        city: 'Kitchener',
+        province: 'ON',
+        postcode: 'N2A 1A1',
+        country: 'CA',
+        corporateVoting: {
+          goodStandingCertified: true,
+          boardAdmitted: null,
+          legalRegisterCurrent: null,
+          legalRegisterEnteredAt: ''
+        }
+      },
+      {
+        id: 'm2',
+        firstName: 'Blair',
+        lastName: 'Morgan',
+        name: 'Blair Morgan',
+        phone: '+1 (555) 010-1002',
+        email: 'blair@example.test',
+        status: 'Active',
+        membershipCategory: 'Member',
+        group: '',
+        familyId: 'fam1',
+        family: 'Morgan Household',
+        corporateVoting: { boardAdmitted: null, legalRegisterCurrent: null }
+      }
+    ]
+  };
+}
+
+function seedServer(state) {
+  const server = {};
+  const planned = Model.planWrites(Model.emptyShell(), state, {});
+  const result = commit(server, planned.ops, ctx('admin'));
+  assert.strictEqual(result.ok, true, JSON.stringify(result.conflicts));
+  return server;
+}
+
+run('backup filename uses America/Toronto', () => {
+  const name = Model.backupFilename(new Date('2026-12-03T15:04:05.000Z'));
+  assert.strictEqual(name, 'church-recorder-backup-2026-12-03_100405.json');
+});
+
+run('round-trip preserves ids, attendance, families, ESSC, and voting fields', () => {
+  const state = sample();
+  state.services.push({
+    id: 's3',
+    date: '2026-10-04',
+    startTime: '09:30',
+    type: 'ESSC',
+    title: 'Synthetic ESSC',
+    minister: '',
+    notes: 'counts',
+    esscReportEntry: true,
+    esscDateFrom: '2026-10-01',
+    esscDateTo: '2026-10-04',
+    esscBaptized: 2,
+    esscHolySpirit: 1,
+    esscCommunion: 40,
+    attendedBy: ['m2'],
+    attendance: 1,
+    attendanceRecordedAt: '2026-10-04T14:00:00.000Z'
+  });
+  const official = Model.toOfficialJson(state);
+  const again = Model.toOfficialJson(official);
+  assert.deepStrictEqual(again.members.map((m) => m.id), ['m1', 'm2']);
+  const s3 = again.services.find((s) => s.id === 's3');
+  assert.strictEqual(s3.esscBaptized, 2);
+  assert.strictEqual(s3.esscDateFrom, '2026-10-01');
+  assert.deepStrictEqual(s3.attendedBy, ['m2']);
+  assert.strictEqual(again.members[0].corporateVoting.goodStandingCertified, true);
+  assert.strictEqual(again.familyMembers.length, 2);
+  assert.strictEqual(again.boardMinutes[0].resolutionRef, 'BR-SYN-1');
+  assert.strictEqual(again.meta.dirty, undefined);
+});
+
+run('attendance document ids are deterministic', () => {
+  assert.strictEqual(Model.attendanceDocId('s1', 'm1'), Model.attendanceDocId('s1', 'm1'));
+  assert.notStrictEqual(Model.attendanceDocId('s1', 'm1'), Model.attendanceDocId('s1', 'm2'));
+});
+
+run('adding a member plans one member create', () => {
+  const before = sample();
+  const after = Model.clone(before);
+  after.members.push({ id: 'm3', firstName: 'Casey', lastName: 'Ng', name: 'Casey Ng', phone: '', email: '', status: 'Active', membershipCategory: 'True Seeker' });
+  const ops = Model.planWrites(before, after, {}).ops;
+  const creates = ops.filter((op) => op.collection === 'members');
+  assert.strictEqual(creates.length, 1);
+  assert.strictEqual(creates[0].type, 'create');
+  assert.strictEqual(creates[0].id, 'm3');
+  assert.ok(!ops.some((op) => op.collection === 'services'));
+});
+
+run('editing one member field plans only that field', () => {
+  const before = sample();
+  const after = Model.clone(before);
+  after.members[0].phone = '+1 (555) 010-1999';
+  const ops = Model.planWrites(before, after, { 'members/m1': 3 }).ops;
+  assert.strictEqual(ops.length, 1);
+  assert.deepStrictEqual(ops[0].fields, { phone: '+1 (555) 010-1999' });
+  assert.strictEqual(ops[0].base.phone, '+1 (555) 010-1001');
+  assert.strictEqual(ops[0].baseRevision, 3);
+});
+
+run('two users editing different members both save', () => {
+  const base = sample();
+  const server = seedServer(base);
+  const a = Model.clone(base);
+  const b = Model.clone(base);
+  a.members[0].phone = '+1 (555) 010-1111';
+  b.members[1].email = 'blair.updated@example.test';
+  const rev = {};
+  for (const [key, doc] of Object.entries(server)) rev[key] = doc.revision;
+  const opsA = Model.planWrites(base, a, rev).ops;
+  const opsB = Model.planWrites(base, b, rev).ops;
+  assert.strictEqual(commit(server, opsA, ctx('user-a')).ok, true);
+  assert.strictEqual(commit(server, opsB, ctx('user-b')).ok, true);
+  assert.strictEqual(server['members/m1'].phone, '+1 (555) 010-1111');
+  assert.strictEqual(server['members/m2'].email, 'blair.updated@example.test');
+  assert.ok(server['members/m1'].revision >= 2);
+  assert.ok(server['members/m2'].revision >= 2);
+});
+
+run('two users editing different fields of the same member both survive', () => {
+  const base = sample();
+  const server = seedServer(base);
+  const rev = { 'members/m1': server['members/m1'].revision };
+  const a = Model.clone(base);
+  const b = Model.clone(base);
+  a.members[0].phone = '+1 (555) 010-1212';
+  b.members[0].city = 'Waterloo';
+  assert.strictEqual(commit(server, Model.planWrites(base, a, rev).ops, ctx('user-a')).ok, true);
+  const second = commit(server, Model.planWrites(base, b, rev).ops, ctx('user-b'));
+  assert.strictEqual(second.ok, true, JSON.stringify(second.conflicts));
+  assert.strictEqual(server['members/m1'].phone, '+1 (555) 010-1212');
+  assert.strictEqual(server['members/m1'].city, 'Waterloo');
+});
+
+run('same field conflict reports original, current, and proposed', () => {
+  const base = sample();
+  const server = seedServer(base);
+  const rev = { 'members/m1': server['members/m1'].revision };
+  const a = Model.clone(base);
+  const b = Model.clone(base);
+  a.members[0].phone = '+1 (555) 010-1008';
+  b.members[0].phone = '+1 (555) 010-1009';
+  assert.strictEqual(commit(server, Model.planWrites(base, a, rev).ops, ctx('user-a')).ok, true);
+  const conflicted = commit(server, Model.planWrites(base, b, rev).ops, ctx('user-b'));
+  assert.strictEqual(conflicted.ok, false);
+  assert.strictEqual(conflicted.conflicts[0].field, 'phone');
+  assert.strictEqual(conflicted.conflicts[0].original, '+1 (555) 010-1001');
+  assert.strictEqual(conflicted.conflicts[0].current, '+1 (555) 010-1008');
+  assert.strictEqual(conflicted.conflicts[0].proposed, '+1 (555) 010-1009');
+  assert.strictEqual(server['members/m1'].phone, '+1 (555) 010-1008');
+});
+
+run('unsaved local edit is preserved when another field arrives', () => {
+  const baseline = sample().members[0];
+  const latest = Model.clone(baseline);
+  latest.email = 'remote@example.test';
+  const submitted = Model.clone(baseline);
+  submitted.phone = '+1 (555) 010-1777';
+  const merged = Model.overlayChanges(latest, baseline, submitted);
+  assert.strictEqual(merged.phone, '+1 (555) 010-1777');
+  assert.strictEqual(merged.email, 'remote@example.test');
+  assert.strictEqual(merged.corporateVoting.goodStandingCertified, true);
+});
+
+run('two recorders can mark different people at the same service', () => {
+  const base = sample();
+  const server = seedServer(base);
+  const rev = {};
+  for (const [key, doc] of Object.entries(server)) rev[key] = doc.revision;
+  const a = Model.clone(base);
+  const b = Model.clone(base);
+  a.services[0].attendedBy = ['m1', 'm2'];
+  a.services[0].attendance = 2;
+  b.services[1].attendedBy = ['m1'];
+  b.services[1].attendance = 1;
+  b.services[1].attendanceRecordedAt = '2026-11-01T19:00:00.000Z';
+  assert.strictEqual(commit(server, Model.planWrites(base, a, rev).ops, ctx('att-a')).ok, true);
+  assert.strictEqual(commit(server, Model.planWrites(base, b, rev).ops, ctx('att-b')).ok, true);
+  const view = Model.stateFromServerDocs(server, Model.emptyShell());
+  const morning = view.services.find((s) => s.id === 's1');
+  const afternoon = view.services.find((s) => s.id === 's2');
+  assert.deepStrictEqual(morning.attendedBy, ['m1', 'm2']);
+  assert.deepStrictEqual(afternoon.attendedBy, ['m1']);
+  assert.ok(afternoon.attendanceRecordedAt);
+});
+
+run('attendance checkboxes stay put for untouched people and keep the local toggle', () => {
+  const merged = Model.mergeAttendanceToggle({
+    baselineIds: ['m1'],
+    checkedIds: ['m1', 'm2'],
+    latestIds: ['m1', 'm3']
+  });
+  assert.deepStrictEqual(merged, ['m1', 'm2', 'm3']);
+  const cleared = Model.mergeAttendanceToggle({
+    baselineIds: ['m1'],
+    checkedIds: [],
+    latestIds: ['m1', 'm3']
+  });
+  assert.deepStrictEqual(cleared, ['m3']);
+});
+
+run('a failed save does not change the server and a retry does not duplicate', () => {
+  const base = sample();
+  const server = seedServer(base);
+  const rev = { 'members/m3': 0 };
+  const after = Model.clone(base);
+  after.members.push({ id: 'm3', firstName: 'Casey', lastName: 'Ng', name: 'Casey Ng', status: 'Active', membershipCategory: 'Member', phone: '1', email: 'casey@example.test' });
+  const ops = Model.planWrites(base, after, rev).ops.filter((op) => op.id === 'm3');
+  assert.strictEqual(ops.length, 1);
+  let attempts = 0;
+  function flakyCommit() {
+    attempts += 1;
+    if (attempts === 1) {
+      const err = new Error('network unavailable');
+      err.code = 'unavailable';
+      throw err;
+    }
+    return commit(server, ops, ctx('user-a'));
+  }
+  assert.throws(() => flakyCommit(), /network unavailable/);
+  assert.ok(!server['members/m3']);
+  const retry = flakyCommit();
+  assert.strictEqual(retry.ok, true);
+  const memberIds = Object.keys(server).filter((key) => key.startsWith('members/'));
+  assert.strictEqual(memberIds.filter((key) => key === 'members/m3').length, 1);
+  const second = commit(server, ops, ctx('user-a'));
+  assert.strictEqual(second.ok, true);
+  assert.strictEqual(Object.keys(server).filter((key) => key === 'members/m3').length, 1);
+  assert.strictEqual(server['members/m3'].revision, 1);
+});
+
+run('pending users and viewers cannot modify church data', () => {
+  const pending = Model.normalizeUser({ status: 'pending', roles: [] }, { uid: 'p1', email: 'new@example.test' });
+  const viewer = Model.normalizeUser({ status: 'approved', roles: ['viewer'] }, { uid: 'v1', email: 'view@example.test' });
+  const recorder = Model.normalizeUser({ status: 'approved', roles: ['membershipRecorder', 'attendanceRecorder'] }, { uid: 'r1', email: 'rec@example.test' });
+  const admin = Model.normalizeUser({ status: 'approved', roles: ['administrator'] }, { uid: 'a1', email: 'admin@example.test' });
+  assert.strictEqual(Model.canRead(pending, 'members'), false);
+  assert.strictEqual(Model.canWrite(pending, 'members'), false);
+  assert.strictEqual(Model.canRead(viewer, 'members'), true);
+  assert.strictEqual(Model.canWrite(viewer, 'members'), false);
+  assert.strictEqual(Model.canWrite(viewer, 'attendance'), false);
+  assert.strictEqual(Model.canWrite(recorder, 'members'), true);
+  assert.strictEqual(Model.canWrite(recorder, 'services'), false);
+  assert.strictEqual(Model.canWrite(recorder, 'attendance'), true);
+  assert.strictEqual(Model.canWriteFields(recorder, 'members', ['corporateVoting.boardAdmitted']), false);
+  assert.strictEqual(Model.canWriteFields(admin, 'members', ['corporateVoting.boardAdmitted']), true);
+  assert.strictEqual(Model.canRead(viewer, 'auditLogs'), false);
+  assert.strictEqual(Model.canRead(admin, 'auditLogs'), true);
+  assert.strictEqual(Model.canWrite(recorder, 'migration'), false);
+  assert.strictEqual(Model.canWrite(admin, 'migration'), true);
+});
+
+run('import is idempotent and verifies relationships', () => {
+  const incoming = sample();
+  incoming.members.push({ id: 'm1', firstName: 'Dup', lastName: 'Dup', name: 'Dup Dup' });
+  const bad = Model.analyzeImport(incoming);
+  assert.strictEqual(bad.ok, false);
+  assert.ok(bad.errors.some((line) => /Duplicate member id: m1/.test(line)));
+
+  const good = Model.analyzeImport(sample());
+  assert.strictEqual(good.ok, true);
+  assert.strictEqual(good.counts.members, 2);
+  assert.strictEqual(good.counts.attendance, 1);
+
+  const existing = Model.emptyShell();
+  const first = Model.planImport(existing, good.state, {});
+  const server = {};
+  assert.strictEqual(commit(server, first.ops, ctx('admin')).ok, true);
+  const loaded = Model.stateFromServerDocs(server, Model.emptyShell());
+  const verified = Model.verifyImport(good.state, loaded);
+  assert.strictEqual(verified.ok, true, verified.errors.join('\n'));
+
+  const revisions = {};
+  for (const [key, doc] of Object.entries(server)) revisions[key] = doc.revision;
+  const second = Model.planImport(loaded, good.state, revisions);
+  assert.strictEqual(second.ops.length, 0);
+});
+
+run('service date and start time sort morning before afternoon, newest day first', () => {
+  const sorted = Model.sortServicesNewestFirst([
+    { id: 'old', date: '2026-10-01', startTime: '10:00', type: 'Sunday Morning' },
+    { id: 'aft', date: '2026-11-01', startTime: '14:00', type: 'Sunday Afternoon' },
+    { id: 'morn', date: '2026-11-01', startTime: '09:30', type: 'Sunday Morning' },
+    { id: 'hint', date: '2026-11-01', startTime: '', type: 'Sunday Morning' }
+  ]);
+  assert.deepStrictEqual(sorted.map((s) => s.id), ['morn', 'hint', 'aft', 'old']);
+});
+
+run('attendance ranking and voting eligibility still use preserved fields', () => {
+  const state = sample();
+  state.services[1].attendedBy = ['m1', 'm2'];
+  const ranking = Model.attendanceRanking(state);
+  assert.strictEqual(ranking[0].id, 'm1');
+  assert.strictEqual(ranking[0].attended, 2);
+  assert.strictEqual(ranking[1].attended, 1);
+  const person = Model.clone(state.members[0]);
+  person.birthYear = '1980';
+  person.birthMonth = '01';
+  person.birthDay = '15';
+  person.dateOfBirth = '1980-01-15';
+  Voters.migrateMemberCorporateVoting(person);
+  const result = Voters.evaluateVoterEligibility(person, '2026-11-01');
+  assert.ok(result.result === 'Eligible' || result.result === 'Needs Review' || result.result === 'Not Eligible');
+  assert.strictEqual(person.corporateVoting.goodStandingCertified, true);
+});
+
+run('archiving a member keeps the document and ends the family link', () => {
+  const base = sample();
+  const server = seedServer(base);
+  const rev = {};
+  for (const [key, doc] of Object.entries(server)) rev[key] = doc.revision;
+  const after = Model.clone(base);
+  after.members = after.members.filter((m) => m.id !== 'm2');
+  after.familyMembers = after.familyMembers.filter((link) => link.memberId !== 'm2');
+  const ops = Model.planWrites(base, after, rev).ops;
+  const groups = Model.partitionOps(ops);
+  assert.ok(groups.some((group) => group.some((op) => op.collection === 'members') && group.some((op) => op.collection === 'familyMembers')));
+  assert.strictEqual(commit(server, ops, ctx('admin')).ok, true);
+  assert.strictEqual(server['members/m2'].archived, true);
+  assert.strictEqual(server['familyMembers/fam1__m2'].active, false);
+  const view = Model.stateFromServerDocs(server, Model.emptyShell());
+  assert.ok(!view.members.some((m) => m.id === 'm2'));
+  assert.ok(view.services.find((s) => s.id === 's1').attendedBy.includes('m1'));
+});
+
+run('a remote edit keeps an unsaved local field', () => {
+  const base = sample();
+  const local = Model.clone(base);
+  local.members[0].phone = '+1 (555) 010-1888';
+  const serverState = Model.clone(base);
+  serverState.members[0].email = 'remote@example.test';
+  const rebased = Model.rebaseOntoServer(base, serverState, local, {});
+  const member = rebased.local.members.find((m) => m.id === 'm1');
+  const acked = rebased.acked.members.find((m) => m.id === 'm1');
+  assert.strictEqual(member.phone, '+1 (555) 010-1888');
+  assert.strictEqual(member.email, 'remote@example.test');
+  assert.strictEqual(acked.phone, '+1 (555) 010-1001');
+  assert.strictEqual(acked.email, 'remote@example.test');
+  assert.strictEqual(rebased.pending.length, 1);
+});
+
+run('representative synthetic usage stays inside the Spark daily quota', () => {
+  const usage = Model.representativeTestUsage();
+  assert.strictEqual(Model.withinSparkDailyLimit(usage), true);
+  assert.ok(usage.reads < Model.SPARK_DAILY.reads);
+  assert.ok(usage.writes < Model.SPARK_DAILY.writes);
+});
+
+run('synthetic seed file is fictional and importable', () => {
+  const file = path.join(__dirname, 'synthetic', 'seed-church.json');
+  const json = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.strictEqual(json.meta.synthetic, true);
+  const report = Model.analyzeImport(json);
+  assert.strictEqual(report.ok, true, report.errors.join('\n'));
+  assert.ok(report.counts.members >= 4);
+  assert.ok(report.counts.services >= 3);
+  const server = {};
+  assert.strictEqual(commit(server, Model.planImport(Model.emptyShell(), report.state, {}).ops, ctx('admin')).ok, true);
+  const loaded = Model.stateFromServerDocs(server, Model.emptyShell());
+  const verified = Model.verifyImport(report.state, loaded);
+  assert.strictEqual(verified.ok, true, verified.errors.join('\n'));
+});
+
+if (failed) {
+  console.error(failed + ' failed');
+  process.exit(1);
+}
+console.log('all church-model tests passed');

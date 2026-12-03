@@ -1,0 +1,1383 @@
+/**
+ * Pure data model for TJCKW Service & Membership Recorder (Version 2).
+ * Maps the existing official JSON state to per-record Firestore documents,
+ * plans minimal writes, and resolves field-level conflicts.
+ * No Firebase SDK and no church records live in this file.
+ *
+ * Browser: window.ChurchModel
+ * Node: module.exports
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) {
+    module.exports = factory();
+  } else {
+    root.ChurchModel = factory();
+  }
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const COLLECTIONS = {
+    members: 'members',
+    families: 'families',
+    familyMembers: 'familyMembers',
+    services: 'services',
+    attendance: 'attendance',
+    users: 'users',
+    settings: 'settings',
+    boardMinutes: 'boardMinutes',
+    auditLogs: 'auditLogs'
+  };
+
+  const SETTINGS_DOC_ID = 'app';
+
+  const ROLES = {
+    administrator: 'administrator',
+    membershipRecorder: 'membershipRecorder',
+    serviceRecorder: 'serviceRecorder',
+    attendanceRecorder: 'attendanceRecorder',
+    viewer: 'viewer'
+  };
+
+  const ROLE_LIST = Object.values(ROLES);
+
+  const WRITE_ROLES = {
+    members: [ROLES.membershipRecorder],
+    families: [ROLES.membershipRecorder],
+    familyMembers: [ROLES.membershipRecorder],
+    services: [ROLES.serviceRecorder],
+    attendance: [ROLES.attendanceRecorder],
+    boardMinutes: [],
+    settings: [],
+    users: [],
+    migration: []
+  };
+
+  const READ_COLLECTIONS = [
+    'members', 'families', 'familyMembers', 'services', 'attendance',
+    'boardMinutes', 'settings'
+  ];
+
+  const META_KEYS = new Set([
+    'revision', 'createdBy', 'updatedBy', 'archived', 'archivedAt', 'archivedBy'
+  ]);
+
+  const VOLATILE_META = new Set([
+    'dirty', 'lastSavedAt', 'lastOpenedAt', 'openedFileLastModified', 'loadedDataSavedAt'
+  ]);
+
+  const NESTED_OBJECTS = new Set(['corporateVoting', 'memberColumns', 'voterReportColumns', 'meta']);
+
+  const SPARK_DAILY = { reads: 50000, writes: 20000, deletes: 20000 };
+
+  const FIRESTORE_REGION = 'northamerica-northeast2';
+  const FIRESTORE_REGION_LABEL = 'Toronto (northamerica-northeast2)';
+  const FIRESTORE_REGION_FALLBACK = 'northamerica-northeast1';
+
+  function clone(value) {
+    if (value == null) return value;
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function normalizeForCompare(value) {
+    if (Array.isArray(value)) return value.map(normalizeForCompare);
+    if (value && typeof value === 'object') {
+      const out = {};
+      for (const key of Object.keys(value).sort()) {
+        if (value[key] === undefined) continue;
+        out[key] = normalizeForCompare(value[key]);
+      }
+      return out;
+    }
+    return value;
+  }
+
+  function deepEqual(a, b) {
+    return JSON.stringify(normalizeForCompare(a)) === JSON.stringify(normalizeForCompare(b));
+  }
+
+  function attendanceDocId(serviceId, memberId) {
+    return 'entry__' + serviceId + '__' + memberId;
+  }
+
+  function attendanceMarkerId(serviceId) {
+    return 'record__' + serviceId;
+  }
+
+  function familyMemberDocId(familyId, memberId) {
+    return familyId + '__' + memberId;
+  }
+
+  function isSafeDocId(id) {
+    const s = String(id || '');
+    return s.length > 0 && s.length <= 700 && !s.includes('/') && !s.includes('__proto__');
+  }
+
+  function backupFilename(date) {
+    const when = date instanceof Date ? date : new Date();
+    const parts = {};
+    for (const p of new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'America/Toronto',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).formatToParts(when)) {
+      if (p.type !== 'literal') parts[p.type] = p.value;
+    }
+    const hour = parts.hour === '24' ? '00' : parts.hour;
+    return 'church-recorder-backup-' + parts.year + '-' + parts.month + '-' + parts.day + '_' + hour + parts.minute + parts.second + '.json';
+  }
+
+  function emptyShell() {
+    return {
+      version: 1,
+      serviceTypes: [],
+      memberStatuses: ['Active', 'Inactive', 'Lost'],
+      membershipCategories: ['Member', 'True Seeker', 'Visiting Member'],
+      categories: [],
+      groups: ['Choir', 'Youth', 'Women', 'Men', 'Ushers'],
+      families: [],
+      familyMembers: [],
+      meta: {},
+      memberColumns: {
+        name: true, phone: true, email: true, status: true, group: true,
+        family: true, attendance: true, joined: true, address: true
+      },
+      voterReportColumns: {
+        status: true, membershipCategory: true, group: true,
+        attendance: true, checks: true, eligibility: true, period: true
+      },
+      boardMinutes: [],
+      services: [],
+      members: []
+    };
+  }
+
+  function stripVolatileMeta(meta) {
+    const out = {};
+    for (const [key, value] of Object.entries(meta || {})) {
+      if (!VOLATILE_META.has(key)) out[key] = value;
+    }
+    return out;
+  }
+
+  function domainCopy(doc) {
+    const copy = clone(doc) || {};
+    for (const key of META_KEYS) delete copy[key];
+    return copy;
+  }
+
+  function flattenDoc(doc) {
+    const src = domainCopy(doc);
+    const out = {};
+    for (const [key, value] of Object.entries(src)) {
+      if (value && typeof value === 'object' && !Array.isArray(value) && NESTED_OBJECTS.has(key)) {
+        for (const [child, childValue] of Object.entries(value)) {
+          out[key + '.' + child] = childValue;
+        }
+      } else {
+        out[key] = value;
+      }
+    }
+    return out;
+  }
+
+  const SOFT_META = new Set(['createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'revision']);
+
+  function changedFields(before, after) {
+    const a = flattenDoc(before || {});
+    const b = flattenDoc(after || {});
+    const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+    const patch = {};
+    for (const key of keys) {
+      if (SOFT_META.has(key) && (a[key] == null || b[key] == null)) continue;
+      if (!deepEqual(a[key], b[key])) patch[key] = b[key];
+    }
+    return patch;
+  }
+
+  function applyFieldPatch(target, flatPatch) {
+    const next = clone(target) || {};
+    for (const [path, value] of Object.entries(flatPatch || {})) {
+      const dot = path.indexOf('.');
+      if (dot === -1) {
+        next[path] = clone(value);
+      } else {
+        const parent = path.slice(0, dot);
+        const child = path.slice(dot + 1);
+        const current = (next[parent] && typeof next[parent] === 'object') ? next[parent] : {};
+        next[parent] = { ...current, [child]: clone(value) };
+      }
+    }
+    return next;
+  }
+
+  /**
+   * Overlay only the fields the user changed (submitted vs the baseline they started from)
+   * onto the latest record, which may already include another person's updates.
+   */
+  function overlayChanges(latest, baseline, submitted) {
+    const patch = changedFields(baseline || {}, submitted || {});
+    return applyFieldPatch(latest || submitted || {}, patch);
+  }
+
+  function mergeAttendanceToggle({ baselineIds, checkedIds, latestIds }) {
+    const baseline = new Set(baselineIds || []);
+    const checked = new Set(checkedIds || []);
+    const latest = new Set(latestIds || []);
+    const next = new Set(latest);
+    const ids = new Set([...baseline, ...checked, ...latest]);
+    for (const id of ids) {
+      const baseOn = baseline.has(id);
+      const userOn = checked.has(id);
+      if (baseOn !== userOn) {
+        if (userOn) next.add(id);
+        else next.delete(id);
+      }
+    }
+    return [...next].sort();
+  }
+
+  function findById(list, id) {
+    return (list || []).find((item) => item && item.id === id) || null;
+  }
+
+  function indexById(list) {
+    const out = {};
+    for (const item of list || []) {
+      if (item && item.id) out[item.id] = item;
+    }
+    return out;
+  }
+
+  function projectState(state) {
+    const src = state || emptyShell();
+    const members = {};
+    const families = {};
+    const familyMembers = {};
+    const services = {};
+    const attendance = {};
+    const boardMinutes = {};
+
+    for (const member of src.members || []) {
+      if (!member || !member.id) continue;
+      members[member.id] = domainCopy(member);
+    }
+    for (const family of src.families || []) {
+      if (!family || !family.id) continue;
+      families[family.id] = domainCopy(family);
+    }
+    for (const link of src.familyMembers || []) {
+      if (!link || !link.familyId || !link.memberId) continue;
+      const id = familyMemberDocId(link.familyId, link.memberId);
+      familyMembers[id] = {
+        ...domainCopy(link),
+        id,
+        active: link.active !== false
+      };
+    }
+    for (const service of src.services || []) {
+      if (!service || !service.id) continue;
+      const copy = domainCopy(service);
+      const attended = Array.isArray(copy.attendedBy) ? copy.attendedBy.filter(Boolean) : [];
+      const recordedAt = copy.attendanceRecordedAt || '';
+      delete copy.attendedBy;
+      delete copy.attendance;
+      delete copy.attendanceRecordedAt;
+      services[service.id] = copy;
+      if (recordedAt || attended.length) {
+        attendance[attendanceMarkerId(service.id)] = {
+          id: attendanceMarkerId(service.id),
+          kind: 'marker',
+          serviceId: service.id,
+          serviceDate: copy.date || '',
+          recordedAt: recordedAt || ''
+        };
+      }
+      for (const memberId of attended) {
+        const id = attendanceDocId(service.id, memberId);
+        attendance[id] = {
+          id,
+          kind: 'entry',
+          serviceId: service.id,
+          memberId,
+          serviceDate: copy.date || '',
+          present: true
+        };
+      }
+    }
+    for (const minute of src.boardMinutes || []) {
+      if (!minute || !minute.id) continue;
+      boardMinutes[minute.id] = domainCopy(minute);
+    }
+
+    const settings = {
+      serviceTypes: clone(src.serviceTypes || []),
+      memberStatuses: clone(src.memberStatuses || []),
+      membershipCategories: clone(src.membershipCategories || []),
+      categories: clone(src.categories || []),
+      groups: clone(src.groups || []),
+      memberColumns: clone(src.memberColumns || {}),
+      voterReportColumns: clone(src.voterReportColumns || {}),
+      meta: stripVolatileMeta(src.meta)
+    };
+
+    return { members, families, familyMembers, services, attendance, boardMinutes, settings };
+  }
+
+  function assembleState(projected, shell) {
+    const base = clone(shell || emptyShell());
+    const proj = projected || projectState(emptyShell());
+    const settings = proj.settings || {};
+    base.version = 1;
+    base.serviceTypes = clone(settings.serviceTypes || []);
+    base.memberStatuses = clone(settings.memberStatuses || base.memberStatuses);
+    base.membershipCategories = clone(settings.membershipCategories || base.membershipCategories);
+    base.categories = clone(settings.categories || []);
+    base.groups = clone(settings.groups || base.groups);
+    if (settings.memberColumns && typeof settings.memberColumns === 'object') {
+      base.memberColumns = clone(settings.memberColumns);
+    }
+    if (settings.voterReportColumns && typeof settings.voterReportColumns === 'object') {
+      base.voterReportColumns = clone(settings.voterReportColumns);
+    }
+    base.meta = stripVolatileMeta(settings.meta || {});
+
+    base.members = Object.values(proj.members || {})
+      .filter((member) => member && !member.archived)
+      .map((member) => domainCopy(member))
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+
+    const activeMemberIds = new Set(base.members.map((member) => member.id));
+
+    base.families = Object.values(proj.families || {})
+      .filter((family) => family && !family.archived)
+      .map((family) => domainCopy(family))
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+
+    base.familyMembers = Object.values(proj.familyMembers || {})
+      .filter((link) => link && link.active !== false && !link.archived && activeMemberIds.has(link.memberId))
+      .map((link) => {
+        const copy = domainCopy(link);
+        delete copy.active;
+        return copy;
+      })
+      .sort((a, b) => (a.familyId + a.memberId).localeCompare(b.familyId + b.memberId));
+
+    base.services = Object.values(proj.services || {})
+      .filter((service) => service && !service.archived)
+      .map((service) => {
+        const copy = domainCopy(service);
+        const entries = Object.values(proj.attendance || {}).filter((row) =>
+          row && row.kind === 'entry' && row.serviceId === service.id && row.present && activeMemberIds.has(row.memberId)
+        );
+        copy.attendedBy = entries.map((row) => row.memberId).sort();
+        copy.attendance = copy.attendedBy.length;
+        const marker = (proj.attendance || {})[attendanceMarkerId(service.id)];
+        if (marker || entries.length) {
+          copy.attendanceRecordedAt = marker && marker.recordedAt ? marker.recordedAt : (copy.attendanceRecordedAt || '');
+        }
+        return copy;
+      })
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+
+    base.boardMinutes = Object.values(proj.boardMinutes || {})
+      .filter((minute) => minute && !minute.archived)
+      .map((minute) => domainCopy(minute))
+      .sort((a, b) => String(a.id).localeCompare(String(b.id)));
+
+    return base;
+  }
+
+  function toOfficialJson(state) {
+    const assembled = assembleState(projectState(state), state);
+    assembled.meta = stripVolatileMeta(assembled.meta);
+    return assembled;
+  }
+
+  function revisionKey(collection, id) {
+    return collection + '/' + id;
+  }
+
+  function pushOp(ops, op) {
+    ops.push(op);
+  }
+
+  function diffEntityMap(ops, collection, beforeMap, afterMap, revisions, removalType) {
+    const ids = new Set([...Object.keys(beforeMap || {}), ...Object.keys(afterMap || {})]);
+    for (const id of ids) {
+      const before = beforeMap[id];
+      const after = afterMap[id];
+      const rev = revisions[revisionKey(collection, id)];
+      if (!before && after) {
+        pushOp(ops, {
+          type: 'create',
+          collection,
+          id,
+          full: clone(after),
+          fields: flattenDoc(after),
+          base: {},
+          baseRevision: 0
+        });
+      } else if (before && !after) {
+        pushOp(ops, {
+          type: removalType,
+          collection,
+          id,
+          full: { ...domainCopy(before), active: false, archived: true },
+          fields: { archived: true },
+          base: { archived: false },
+          baseRevision: rev || before.revision || 0
+        });
+      } else if (before && after && !deepEqual(flattenDoc(before), flattenDoc(after))) {
+        const fields = changedFields(before, after);
+        if (!Object.keys(fields).length) continue;
+        const base = {};
+        const flatBefore = flattenDoc(before);
+        for (const key of Object.keys(fields)) base[key] = flatBefore[key];
+        pushOp(ops, {
+          type: 'patch',
+          collection,
+          id,
+          full: clone(after),
+          fields,
+          base,
+          baseRevision: rev || before.revision || 0
+        });
+      }
+    }
+  }
+
+  function planWrites(beforeState, afterState, revisions) {
+    const before = projectState(beforeState || emptyShell());
+    const after = projectState(afterState || emptyShell());
+    const revs = revisions || {};
+    const ops = [];
+
+    diffEntityMap(ops, 'members', before.members, after.members, revs, 'archive');
+    diffEntityMap(ops, 'families', before.families, after.families, revs, 'archive');
+    diffEntityMap(ops, 'services', before.services, after.services, revs, 'archive');
+    diffEntityMap(ops, 'boardMinutes', before.boardMinutes, after.boardMinutes, revs, 'archive');
+
+    const beforeLinks = before.familyMembers;
+    const afterLinks = after.familyMembers;
+    const linkIds = new Set([...Object.keys(beforeLinks), ...Object.keys(afterLinks)]);
+    for (const id of linkIds) {
+      const prev = beforeLinks[id];
+      const next = afterLinks[id];
+      const rev = revs[revisionKey('familyMembers', id)] || 0;
+      if (!prev && next) {
+        pushOp(ops, {
+          type: 'create',
+          collection: 'familyMembers',
+          id,
+          full: clone(next),
+          fields: flattenDoc(next),
+          base: {},
+          baseRevision: 0
+        });
+      } else if (prev && !next) {
+        pushOp(ops, {
+          type: 'upsert',
+          collection: 'familyMembers',
+          id,
+          full: { ...domainCopy(prev), id, active: false, endedAt: prev.endedAt || '' },
+          fields: { active: false },
+          base: { active: true },
+          baseRevision: rev || prev.revision || 0
+        });
+      } else if (prev && next && !deepEqual(flattenDoc(prev), flattenDoc(next))) {
+        const fields = changedFields(prev, next);
+        if (!Object.keys(fields).length) continue;
+        const base = {};
+        const flatBefore = flattenDoc(prev);
+        for (const key of Object.keys(fields)) base[key] = flatBefore[key];
+        pushOp(ops, {
+          type: 'patch',
+          collection: 'familyMembers',
+          id,
+          full: clone(next),
+          fields,
+          base,
+          baseRevision: rev || prev.revision || 0
+        });
+      }
+    }
+
+    const serviceIds = new Set([
+      ...Object.keys(before.services),
+      ...Object.keys(after.services)
+    ]);
+    for (const serviceId of serviceIds) {
+      const prevService = (beforeState && (beforeState.services || []).find((s) => s && s.id === serviceId)) || null;
+      const nextService = (afterState && (afterState.services || []).find((s) => s && s.id === serviceId)) || null;
+      if (!nextService) continue;
+      const prevSet = new Set((prevService && prevService.attendedBy) || []);
+      const nextSet = new Set((nextService && nextService.attendedBy) || []);
+      const memberIds = new Set([...prevSet, ...nextSet]);
+      const dateChanged = String((prevService && prevService.date) || '') !== String(nextService.date || '');
+      for (const memberId of memberIds) {
+        const was = prevSet.has(memberId);
+        const now = nextSet.has(memberId);
+        if (was === now && !(now && dateChanged)) continue;
+        const id = attendanceDocId(serviceId, memberId);
+        pushOp(ops, {
+          type: 'upsert',
+          collection: 'attendance',
+          id,
+          full: {
+            id,
+            kind: 'entry',
+            serviceId,
+            memberId,
+            serviceDate: nextService.date || '',
+            present: now
+          },
+          fields: { present: now, serviceDate: nextService.date || '', kind: 'entry', serviceId, memberId },
+          base: { present: was },
+          baseRevision: revs[revisionKey('attendance', id)] || 0
+        });
+      }
+      const prevRecorded = !!(prevService && (prevService.attendanceRecordedAt || (prevService.attendedBy || []).length));
+      const nextRecorded = !!(nextService.attendanceRecordedAt || (nextService.attendedBy || []).length);
+      if (!prevRecorded && nextRecorded) {
+        const id = attendanceMarkerId(serviceId);
+        pushOp(ops, {
+          type: 'upsert',
+          collection: 'attendance',
+          id,
+          full: {
+            id,
+            kind: 'marker',
+            serviceId,
+            serviceDate: nextService.date || '',
+            recordedAt: nextService.attendanceRecordedAt || ''
+          },
+          fields: {
+            kind: 'marker',
+            serviceId,
+            serviceDate: nextService.date || '',
+            recordedAt: nextService.attendanceRecordedAt || ''
+          },
+          base: {},
+          baseRevision: revs[revisionKey('attendance', id)] || 0
+        });
+      }
+    }
+
+    const beforeSettings = flattenDoc(before.settings);
+    const afterSettings = flattenDoc(after.settings);
+    if (!deepEqual(beforeSettings, afterSettings)) {
+      const fields = {};
+      const base = {};
+      const keys = new Set([...Object.keys(beforeSettings), ...Object.keys(afterSettings)]);
+      for (const key of keys) {
+        if (SOFT_META.has(key) && (beforeSettings[key] == null || afterSettings[key] == null)) continue;
+        if (!deepEqual(beforeSettings[key], afterSettings[key])) {
+          fields[key] = afterSettings[key];
+          base[key] = beforeSettings[key];
+        }
+      }
+      if (!Object.keys(fields).length) {
+        return { ops };
+      }
+      const settingsRevision = revs[revisionKey('settings', SETTINGS_DOC_ID)] || 0;
+      pushOp(ops, {
+        type: settingsRevision ? 'patch' : 'create',
+        collection: 'settings',
+        id: SETTINGS_DOC_ID,
+        full: clone(after.settings),
+        fields,
+        base,
+        baseRevision: settingsRevision
+      });
+    }
+
+    return { ops };
+  }
+
+  function partitionOps(ops) {
+    const list = ops || [];
+    const hasFamily = list.some((op) => op.collection === 'families' || op.collection === 'familyMembers');
+    const groups = [];
+    const bundled = new Set();
+    if (hasFamily) {
+      const group = list.filter((op) =>
+        op.collection === 'families' || op.collection === 'familyMembers' || op.collection === 'members'
+      );
+      if (group.length) {
+        groups.push(group);
+        for (const op of group) bundled.add(op);
+      }
+    }
+    for (const op of list) {
+      if (!bundled.has(op)) groups.push([op]);
+    }
+    return groups;
+  }
+
+  function hashString(text) {
+    let h = 0x811c9dc5;
+    const s = String(text);
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 0x01000193);
+    }
+    return (h >>> 0).toString(16).padStart(8, '0');
+  }
+
+  function auditIdForOps(ops) {
+    const body = (ops || []).map((op) => ({
+      t: op.type,
+      c: op.collection,
+      id: op.id,
+      f: op.fields || op.full || {}
+    }));
+    return 'a_' + hashString(JSON.stringify(normalizeForCompare(body)));
+  }
+
+  function serverDomain(doc) {
+    if (!doc) return null;
+    return flattenDoc(doc);
+  }
+
+  function projectionFromServerDocs(serverDocs) {
+    const projected = {
+      members: {},
+      families: {},
+      familyMembers: {},
+      services: {},
+      attendance: {},
+      boardMinutes: {},
+      settings: {}
+    };
+    for (const [key, doc] of Object.entries(serverDocs || {})) {
+      if (!doc) continue;
+      const slash = key.indexOf('/');
+      if (slash < 1) continue;
+      const collection = key.slice(0, slash);
+      const id = key.slice(slash + 1);
+      if (collection === 'settings') {
+        projected.settings = domainCopy(doc);
+      } else if (projected[collection]) {
+        const copy = { ...domainCopy(doc), id: doc.id || id };
+        if (doc.archived) copy.archived = true;
+        if (doc.active === false) copy.active = false;
+        projected[collection][id] = copy;
+      }
+    }
+    return projected;
+  }
+
+  function stateFromServerDocs(serverDocs, shell) {
+    return assembleState(projectionFromServerDocs(serverDocs), shell);
+  }
+
+  function nestedWriteFromFlat(fields, server) {
+    const dotted = {};
+    const replacements = {};
+    for (const [path, value] of Object.entries(fields || {})) {
+      const dot = path.indexOf('.');
+      if (dot === -1) {
+        dotted[path] = value;
+        continue;
+      }
+      const parent = path.slice(0, dot);
+      const child = path.slice(dot + 1);
+      if (!server || server[parent] == null || typeof server[parent] !== 'object') {
+        replacements[parent] = { ...(replacements[parent] || {}), [child]: value };
+      } else {
+        dotted[path] = value;
+      }
+    }
+    return { ...dotted, ...replacements };
+  }
+
+  function desiredFlat(op) {
+    if (op.type === 'archive') return { archived: true };
+    if (op.fields && Object.keys(op.fields).length) return op.fields;
+    return flattenDoc(op.full || {});
+  }
+
+  /**
+   * Decide writes against the server copies already read inside a transaction.
+   * serverDocs keys are "collection/id". Missing docs are null.
+   * The server map is not mutated.
+   */
+  function evaluateGroup(serverDocs, ops, ctx) {
+    const context = ctx || {};
+    const now = context.now || new Date().toISOString();
+    const actorUid = context.actorUid || '';
+    const force = !!context.force;
+    const conflicts = [];
+    const writes = [];
+
+    for (const op of ops || []) {
+      const key = revisionKey(op.collection, op.id);
+      const server = serverDocs ? serverDocs[key] : null;
+      const serverFlat = serverDomain(server);
+      const desired = desiredFlat(op);
+      const creating = !server && (op.type === 'create' || op.type === 'upsert' || op.collection === 'settings');
+
+      if (creating) {
+        if (op.type === 'upsert' && op.full && op.full.present === false) continue;
+        if (op.type === 'upsert' && op.full && op.full.active === false) {
+          writes.push({
+            type: 'set',
+            collection: op.collection,
+            id: op.id,
+            data: {
+              ...clone(op.full),
+              active: false,
+              endedAt: op.full.endedAt || now,
+              createdAt: (op.full && op.full.createdAt) || now,
+              createdBy: actorUid,
+              updatedAt: (op.full && op.full.updatedAt) || now,
+              updatedBy: actorUid,
+              revision: 1
+            }
+          });
+          continue;
+        }
+        writes.push({
+          type: 'set',
+          collection: op.collection,
+          id: op.id,
+          data: {
+            ...clone(op.full || {}),
+            createdAt: (op.full && op.full.createdAt) || now,
+            createdBy: actorUid,
+            updatedAt: (op.full && op.full.updatedAt) || now,
+            updatedBy: actorUid,
+            revision: 1,
+            archived: false,
+            ...(op.collection === 'familyMembers' ? { active: (op.full || {}).active !== false } : {})
+          }
+        });
+        continue;
+      }
+
+      if (server && op.type === 'create') {
+        const proposedFlat = flattenDoc(op.full || {});
+        const same = Object.keys(proposedFlat).every((field) => deepEqual(serverFlat[field], proposedFlat[field]));
+        if (same) continue;
+        if (op.collection !== 'settings') {
+          conflicts.push({
+            collection: op.collection,
+            id: op.id,
+            field: '*',
+            label: op.collection + ' ' + op.id,
+            original: null,
+            current: domainCopy(server),
+            proposed: op.full || desired
+          });
+          continue;
+        }
+      }
+
+      if (!server) {
+        if (op.type === 'archive') continue;
+        if (op.type === 'upsert' && desired.present === false) continue;
+        conflicts.push({
+          collection: op.collection,
+          id: op.id,
+          field: '*',
+          label: op.collection + ' ' + op.id,
+          original: op.base || null,
+          current: null,
+          proposed: op.full || desired
+        });
+        continue;
+      }
+
+      if (server.archived && op.type === 'archive') continue;
+
+      const serverRevision = Number(server.revision || 0);
+      const revisionMatches = serverRevision === Number(op.baseRevision || 0);
+      const patch = {};
+      let blocked = false;
+
+      if (op.type === 'archive') {
+        if (server.archived) continue;
+        patch.archived = true;
+        patch.archivedAt = now;
+        patch.archivedBy = actorUid;
+      } else if (revisionMatches || force) {
+        Object.assign(patch, desired);
+      } else {
+        for (const [field, proposed] of Object.entries(desired)) {
+          const current = serverFlat ? serverFlat[field] : undefined;
+          const original = op.base ? op.base[field] : undefined;
+          if (deepEqual(current, proposed)) continue;
+          if (deepEqual(current, original) || force) {
+            patch[field] = proposed;
+          } else {
+            blocked = true;
+            conflicts.push({
+              collection: op.collection,
+              id: op.id,
+              field,
+              label: fieldLabel(field),
+              original,
+              current,
+              proposed
+            });
+          }
+        }
+      }
+
+      if (blocked && !force) continue;
+      if (!Object.keys(patch).length) continue;
+
+      const data = nestedWriteFromFlat(patch, server);
+      data.revision = serverRevision + 1;
+      data.updatedAt = now;
+      data.updatedBy = actorUid;
+      writes.push({ type: 'update', collection: op.collection, id: op.id, data });
+    }
+
+    if (conflicts.length && !force) {
+      return { ok: false, conflicts, writes: [], revisions: {} };
+    }
+
+    const revisions = {};
+    for (const write of writes) {
+      revisions[revisionKey(write.collection, write.id)] = write.data.revision;
+    }
+
+    let audit = null;
+    if (writes.length) {
+      audit = {
+        id: auditIdForOps(ops),
+        actorUid,
+        action: ops.map((op) => op.type + ':' + op.collection + '/' + op.id).join(', '),
+        at: now,
+        collections: [...new Set(ops.map((op) => op.collection))],
+        docIds: ops.map((op) => op.id)
+      };
+    }
+
+    return { ok: true, conflicts: [], writes, revisions, audit };
+  }
+
+  function fieldLabel(field) {
+    const known = {
+      phone: 'Phone',
+      email: 'Email',
+      firstName: 'First name',
+      lastName: 'Last name',
+      chineseName: 'Chinese name',
+      status: 'Status',
+      membershipCategory: 'Membership category',
+      group: 'Group',
+      familyId: 'Family',
+      family: 'Family name',
+      date: 'Service date',
+      startTime: 'Start time',
+      type: 'Service type',
+      title: 'Theme / topic',
+      minister: 'Speaker',
+      notes: 'Notes',
+      present: 'Attendance',
+      street: 'Street',
+      city: 'City',
+      province: 'Province',
+      postcode: 'Postcode',
+      'corporateVoting.legalRegisterCurrent': 'Legal register current',
+      'corporateVoting.boardAdmitted': 'Board admitted'
+    };
+    return known[field] || field;
+  }
+
+  function applyWriteToServer(serverDocs, write) {
+    const key = revisionKey(write.collection, write.id);
+    if (write.type === 'delete') {
+      delete serverDocs[key];
+      return;
+    }
+    if (write.type === 'set') {
+      serverDocs[key] = clone(write.data);
+      return;
+    }
+    const current = clone(serverDocs[key] || {});
+    for (const [path, value] of Object.entries(write.data || {})) {
+      const dot = path.indexOf('.');
+      if (dot === -1) {
+        current[path] = clone(value);
+      } else {
+        const parent = path.slice(0, dot);
+        const child = path.slice(dot + 1);
+        const obj = (current[parent] && typeof current[parent] === 'object') ? current[parent] : {};
+        obj[child] = clone(value);
+        current[parent] = obj;
+      }
+    }
+    serverDocs[key] = current;
+  }
+
+  function applyResult(serverDocs, result) {
+    for (const write of (result && result.writes) || []) applyWriteToServer(serverDocs, write);
+    return serverDocs;
+  }
+
+  function isAdmin(user) {
+    return !!(user && user.status === 'approved' && Array.isArray(user.roles) && user.roles.includes(ROLES.administrator));
+  }
+
+  function userIsApproved(user) {
+    return !!(user && user.status === 'approved' && Array.isArray(user.roles));
+  }
+
+  function canRead(user, collection) {
+    if (!user || !user.uid) return false;
+    if (collection === 'users') return userIsApproved(user) ? isAdmin(user) : false;
+    if (collection === 'auditLogs') return isAdmin(user);
+    if (collection === 'self') return !!user.uid;
+    if (!userIsApproved(user)) return false;
+    return READ_COLLECTIONS.includes(collection);
+  }
+
+  function canReadOwnProfile(user) {
+    return !!(user && user.uid);
+  }
+
+  function canWrite(user, collection) {
+    if (!userIsApproved(user)) return false;
+    if (isAdmin(user)) return collection !== 'auditLogs';
+    if (collection === 'auditLogs' || collection === 'users' || collection === 'settings' || collection === 'boardMinutes' || collection === 'migration') {
+      return false;
+    }
+    const allowed = WRITE_ROLES[collection] || [];
+    return allowed.some((role) => user.roles.includes(role));
+  }
+
+  function canAppendAudit(user) {
+    return userIsApproved(user);
+  }
+
+  function canWriteFields(user, collection, fields) {
+    if (collection === 'auditLogs') return canAppendAudit(user);
+    if (!canWrite(user, collection)) return false;
+    if (collection === 'members' && !isAdmin(user)) {
+      for (const field of fields || []) {
+        if (field === 'corporateVoting' || String(field).startsWith('corporateVoting.')) return false;
+      }
+    }
+    return true;
+  }
+
+  function deniedOps(user, ops) {
+    return (ops || []).filter((op) => !canWriteFields(user, op.collection, Object.keys(op.fields || {})));
+  }
+
+  function normalizeUser(raw, auth) {
+    const roles = Array.isArray(raw && raw.roles) ? raw.roles.filter((role) => ROLE_LIST.includes(role)) : [];
+    return {
+      uid: (auth && auth.uid) || (raw && raw.uid) || '',
+      email: (raw && raw.email) || (auth && auth.email) || '',
+      displayName: (raw && raw.displayName) || (auth && auth.displayName) || '',
+      status: raw && raw.status === 'approved' ? 'approved' : (raw && raw.status === 'disabled' ? 'disabled' : 'pending'),
+      roles,
+      revision: Number(raw && raw.revision) || 0
+    };
+  }
+
+  function pendingProfile(auth, now) {
+    return {
+      email: auth.email || '',
+      displayName: auth.displayName || '',
+      status: 'pending',
+      roles: [],
+      createdAt: now,
+      createdBy: auth.uid,
+      updatedAt: now,
+      updatedBy: auth.uid,
+      revision: 1
+    };
+  }
+
+  function normalizeServiceStartTime(value) {
+    const raw = String(value ?? '').trim();
+    if (!raw) return '';
+    const match = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (!match) return '';
+    const h = Math.min(23, Math.max(0, Number(match[1])));
+    const min = Math.min(59, Math.max(0, Number(match[2])));
+    if (!Number.isFinite(h) || !Number.isFinite(min)) return '';
+    return String(h).padStart(2, '0') + ':' + String(min).padStart(2, '0');
+  }
+
+  function serviceSessionTimeHint(service) {
+    const explicit = normalizeServiceStartTime(service && service.startTime);
+    if (explicit) {
+      const parts = explicit.split(':').map(Number);
+      const minutes = parts[0] * 60 + parts[1];
+      return { minutes, known: true, band: minutes < 12 * 60 ? 'morning' : 'afternoon', explicit: true };
+    }
+    const type = String((service && service.type) || '').toLowerCase();
+    if (type.includes('morning')) return { minutes: null, known: true, band: 'morning', explicit: false };
+    if (type.includes('afternoon') || type.includes('evening')) return { minutes: null, known: true, band: 'afternoon', explicit: false };
+    return { minutes: null, known: false, band: 'unknown', explicit: false };
+  }
+
+  function compareServicesWithinDay(a, b) {
+    const ha = serviceSessionTimeHint(a);
+    const hb = serviceSessionTimeHint(b);
+    if (ha.known !== hb.known) return ha.known ? -1 : 1;
+    if (ha.minutes != null && hb.minutes != null && ha.minutes !== hb.minutes) return ha.minutes - hb.minutes;
+    const bandRank = { morning: 0, afternoon: 1, unknown: 2 };
+    const bra = bandRank[ha.band] ?? 2;
+    const brb = bandRank[hb.band] ?? 2;
+    if (bra !== brb) return bra - brb;
+    if (ha.explicit !== hb.explicit) return ha.explicit ? -1 : 1;
+    const byType = String((a && a.type) || '').localeCompare(String((b && b.type) || ''));
+    if (byType) return byType;
+    const byTitle = String((a && a.title) || '').localeCompare(String((b && b.title) || ''));
+    if (byTitle) return byTitle;
+    return String((a && a.id) || '').localeCompare(String((b && b.id) || ''));
+  }
+
+  function compareServicesNewestFirst(a, b) {
+    const da = (a && a.date) || '';
+    const db = (b && b.date) || '';
+    if (da !== db) return db.localeCompare(da);
+    return compareServicesWithinDay(a, b);
+  }
+
+  function sortServicesNewestFirst(list) {
+    return (list || []).slice().sort(compareServicesNewestFirst);
+  }
+
+  function attendanceRanking(state) {
+    const services = (state && state.services) || [];
+    return ((state && state.members) || []).map((member) => ({
+      id: member.id,
+      name: member.name || '',
+      attended: services.filter((service) => (service.attendedBy || []).includes(member.id)).length
+    })).sort((a, b) => b.attended - a.attended || String(a.name).localeCompare(String(b.name)) || String(a.id).localeCompare(String(b.id)));
+  }
+
+  function validateRelationships(state) {
+    const errors = [];
+    const warnings = [];
+    const memberIds = new Set();
+    const serviceIds = new Set();
+    const familyIds = new Set();
+    for (const member of state.members || []) {
+      if (!member || !isSafeDocId(member.id)) errors.push('Member is missing a valid id.');
+      else if (memberIds.has(member.id)) errors.push('Duplicate member id: ' + member.id);
+      else memberIds.add(member.id);
+      if (member && !String(member.name || member.firstName || '').trim()) warnings.push('Member ' + (member.id || '?') + ' has no name.');
+    }
+    for (const service of state.services || []) {
+      if (!service || !isSafeDocId(service.id)) errors.push('Service is missing a valid id.');
+      else if (serviceIds.has(service.id)) errors.push('Duplicate service id: ' + service.id);
+      else serviceIds.add(service.id);
+      if (service && !service.date) warnings.push('Service ' + (service.id || '?') + ' has no date.');
+      for (const memberId of service.attendedBy || []) {
+        if (!memberIds.has(memberId)) warnings.push('Attendance for service ' + service.id + ' references unknown member ' + memberId + '.');
+      }
+    }
+    for (const family of state.families || []) {
+      if (!family || !isSafeDocId(family.id)) errors.push('Family is missing a valid id.');
+      else if (familyIds.has(family.id)) errors.push('Duplicate family id: ' + family.id);
+      else familyIds.add(family.id);
+    }
+    const seenMember = new Map();
+    for (const link of state.familyMembers || []) {
+      if (!link) continue;
+      if (!familyIds.has(link.familyId)) errors.push('Family link references missing family ' + link.familyId + '.');
+      if (!memberIds.has(link.memberId)) errors.push('Family link references missing member ' + link.memberId + '.');
+      if (seenMember.has(link.memberId)) errors.push('Member ' + link.memberId + ' is in more than one family.');
+      seenMember.set(link.memberId, link.familyId);
+    }
+    const minuteIds = new Set();
+    for (const minute of state.boardMinutes || []) {
+      if (!minute || !isSafeDocId(minute.id)) errors.push('Board minute is missing a valid id.');
+      else if (minuteIds.has(minute.id)) errors.push('Duplicate board minute id: ' + minute.id);
+      else minuteIds.add(minute.id);
+    }
+    return { ok: errors.length === 0, errors, warnings };
+  }
+
+  function countState(state) {
+    const attendance = (state.services || []).reduce((sum, service) => sum + ((service.attendedBy || []).length), 0);
+    return {
+      members: (state.members || []).length,
+      families: (state.families || []).length,
+      familyMembers: (state.familyMembers || []).length,
+      services: (state.services || []).length,
+      attendance,
+      boardMinutes: (state.boardMinutes || []).length,
+      settings: 1
+    };
+  }
+
+  function analyzeImport(json) {
+    if (!json || typeof json !== 'object' || Array.isArray(json)) {
+      return { ok: false, errors: ['File is not a church recorder JSON object.'], warnings: [], counts: {}, state: null };
+    }
+    const rawErrors = [];
+    for (const label of ['members', 'services', 'families', 'boardMinutes']) {
+      const seen = new Set();
+      const singular = label === 'families' ? 'family' : label.replace(/s$/, '');
+      for (const item of Array.isArray(json[label]) ? json[label] : []) {
+        if (!item || !isSafeDocId(item.id)) rawErrors.push(singular + ' entry is missing a valid id.');
+        else if (seen.has(item.id)) rawErrors.push('Duplicate ' + singular + ' id: ' + item.id);
+        else seen.add(item.id);
+      }
+    }
+    const state = toOfficialJson({
+      ...emptyShell(),
+      ...json,
+      meta: { ...(emptyShell().meta), ...(json.meta || {}) },
+      members: Array.isArray(json.members) ? json.members : [],
+      services: Array.isArray(json.services) ? json.services : [],
+      families: Array.isArray(json.families) ? json.families : [],
+      familyMembers: Array.isArray(json.familyMembers) ? json.familyMembers : [],
+      boardMinutes: Array.isArray(json.boardMinutes) ? json.boardMinutes : [],
+      serviceTypes: Array.isArray(json.serviceTypes) ? json.serviceTypes : [],
+      memberStatuses: Array.isArray(json.memberStatuses) ? json.memberStatuses : emptyShell().memberStatuses,
+      membershipCategories: Array.isArray(json.membershipCategories) ? json.membershipCategories : emptyShell().membershipCategories,
+      groups: Array.isArray(json.groups) ? json.groups : emptyShell().groups
+    });
+    const relationship = validateRelationships(state);
+    const errors = rawErrors.concat(relationship.errors);
+    return {
+      ok: rawErrors.length === 0 && relationship.ok,
+      errors,
+      warnings: relationship.warnings,
+      counts: countState(state),
+      state
+    };
+  }
+
+  function planImport(existingState, incomingState, revisions) {
+    const planned = planWrites(existingState || emptyShell(), incomingState, revisions || {});
+    const ops = planned.ops.filter((op) => {
+      if (op.type === 'archive') return false;
+      if (op.type === 'upsert' && op.full && (op.full.present === false || op.full.active === false)) return false;
+      return true;
+    });
+    const incoming = countState(incomingState);
+    const existing = countState(existingState || emptyShell());
+    return {
+      ops,
+      counts: incoming,
+      existing,
+      creates: ops.filter((op) => op.type === 'create' || (op.type === 'upsert' && !(revisions && revisions[revisionKey(op.collection, op.id)]))).length,
+      updates: ops.filter((op) => op.type === 'patch').length
+    };
+  }
+
+  function verifyImport(source, loaded) {
+    const errors = [];
+    const src = toOfficialJson(source);
+    const got = toOfficialJson(loaded);
+    function comparable(doc) {
+      const copy = domainCopy(doc);
+      for (const key of SOFT_META) delete copy[key];
+      if (Array.isArray(copy.attendedBy)) {
+        copy.attendedBy = copy.attendedBy.slice().sort();
+        copy.attendance = copy.attendedBy.length;
+      }
+      return copy;
+    }
+    function checkList(label) {
+      const want = src[label] || [];
+      const have = new Map((got[label] || []).map((item) => [item.id, item]));
+      const seen = new Set();
+      for (const item of want) {
+        if (seen.has(item.id)) errors.push('Duplicate ' + label + ' id in source: ' + item.id);
+        seen.add(item.id);
+        const other = have.get(item.id);
+        if (!other) {
+          errors.push('Missing ' + label + ' ' + item.id + ' after import.');
+          continue;
+        }
+        if (!deepEqual(comparable(item), comparable(other))) errors.push(label + ' ' + item.id + ' does not match the source.');
+      }
+    }
+    checkList('members');
+    checkList('families');
+    checkList('services');
+    checkList('boardMinutes');
+    const linkKey = (link) => link.familyId + '__' + link.memberId;
+    const gotLinks = new Map((got.familyMembers || []).map((link) => [linkKey(link), link]));
+    for (const link of src.familyMembers || []) {
+      const other = gotLinks.get(linkKey(link));
+      if (!other) errors.push('Missing family link ' + linkKey(link) + '.');
+      else if (other.relationshipRole !== link.relationshipRole) errors.push('Family link ' + linkKey(link) + ' role changed.');
+    }
+    if (!deepEqual(src.serviceTypes, got.serviceTypes)) errors.push('Service types do not match.');
+    if (!deepEqual(src.membershipCategories, got.membershipCategories)) errors.push('Membership categories do not match.');
+    return { ok: errors.length === 0, errors, sourceCounts: countState(src), loadedCounts: countState(got) };
+  }
+
+  function serverHasDesired(serverState, op) {
+    const projected = projectState(serverState || emptyShell());
+    if (op.collection === 'settings') {
+      const flat = flattenDoc(projected.settings || {});
+      return Object.entries(op.fields || {}).every(([key, value]) => deepEqual(flat[key], value));
+    }
+    if (op.collection === 'attendance') {
+      const row = (projected.attendance || {})[op.id];
+      if (op.full && op.full.present === false) return !row || row.present === false;
+      if (!row) return false;
+      return Object.entries(op.fields || {}).every(([key, value]) => SOFT_META.has(key) || deepEqual(row[key], value));
+    }
+    const bucket = projected[op.collection] || {};
+    const doc = bucket[op.id];
+    if (op.type === 'archive') return !doc;
+    if (!doc) return false;
+    const flat = flattenDoc(doc);
+    const fields = op.fields && Object.keys(op.fields).length ? op.fields : flattenDoc(op.full || {});
+    return Object.entries(fields).every(([key, value]) => SOFT_META.has(key) || deepEqual(flat[key], value));
+  }
+
+  function applyOpsToState(serverState, ops) {
+    const projected = projectState(serverState || emptyShell());
+    for (const op of ops || []) {
+      if (op.collection === 'settings') {
+        projected.settings = applyFieldPatch(projected.settings || {}, op.fields || {});
+        continue;
+      }
+      if (op.collection === 'attendance') {
+        if (op.full && op.full.present === false) delete projected.attendance[op.id];
+        else projected.attendance[op.id] = { ...(projected.attendance[op.id] || {}), ...(op.full || {}) };
+        continue;
+      }
+      const bucket = projected[op.collection];
+      if (!bucket) continue;
+      if (op.type === 'archive') {
+        delete bucket[op.id];
+      } else if (op.type === 'create') {
+        bucket[op.id] = clone(op.full || {});
+      } else {
+        bucket[op.id] = applyFieldPatch(bucket[op.id] || op.full || {}, op.fields || {});
+      }
+    }
+    return assembleState(projected, serverState || emptyShell());
+  }
+
+  function revertOpsToState(serverState, previousAcked, ops) {
+    const projected = projectState(serverState || emptyShell());
+    const old = projectState(previousAcked || emptyShell());
+    for (const op of ops || []) {
+      if (op.collection === 'settings') {
+        const oldFlat = flattenDoc(old.settings || {});
+        const patch = {};
+        for (const key of Object.keys(op.fields || {})) patch[key] = oldFlat[key];
+        projected.settings = applyFieldPatch(projected.settings || {}, patch);
+        continue;
+      }
+      const bucket = projected[op.collection];
+      const previous = (old[op.collection] || {})[op.id];
+      if (!bucket) continue;
+      if (op.type === 'create' || !previous) {
+        delete bucket[op.id];
+        continue;
+      }
+      const oldFlat = flattenDoc(previous);
+      const patch = {};
+      for (const key of Object.keys(op.fields || {})) patch[key] = oldFlat[key];
+      bucket[op.id] = applyFieldPatch(bucket[op.id] || previous, patch);
+    }
+    return assembleState(projected, serverState || emptyShell());
+  }
+
+  function rebaseOntoServer(previousAcked, serverState, localState, revisions) {
+    const pending = planWrites(previousAcked || emptyShell(), localState || emptyShell(), revisions || {}).ops
+      .filter((op) => !serverHasDesired(serverState, op));
+    return {
+      pending,
+      local: applyOpsToState(serverState, pending),
+      acked: pending.length ? revertOpsToState(serverState, previousAcked || emptyShell(), pending) : clone(serverState)
+    };
+  }
+  function withinSparkDailyLimit(usage) {
+    const reads = Number(usage && usage.reads) || 0;
+    const writes = Number(usage && usage.writes) || 0;
+    const deletes = Number(usage && usage.deletes) || 0;
+    return reads <= SPARK_DAILY.reads && writes <= SPARK_DAILY.writes && deletes <= SPARK_DAILY.deletes;
+  }
+
+  function representativeTestUsage() {
+    // Two sessions, synthetic church: listeners read each small collection once,
+    // plus one date-range attendance query, plus a handful of record writes.
+    const docsPerSession = 20 + 8 + 4 + 4 + 1 + 1 + 30;
+    return {
+      reads: docsPerSession * 2,
+      writes: 12,
+      deletes: 0,
+      note: 'Representative dual-session synthetic test. Real migration reads the imported file once more.'
+    };
+  }
+
+  return {
+    COLLECTIONS,
+    SETTINGS_DOC_ID,
+    ROLES,
+    ROLE_LIST,
+    SPARK_DAILY,
+    FIRESTORE_REGION,
+    FIRESTORE_REGION_LABEL,
+    FIRESTORE_REGION_FALLBACK,
+    clone,
+    deepEqual,
+    attendanceDocId,
+    attendanceMarkerId,
+    familyMemberDocId,
+    isSafeDocId,
+    backupFilename,
+    emptyShell,
+    stripVolatileMeta,
+    flattenDoc,
+    changedFields,
+    applyFieldPatch,
+    overlayChanges,
+    mergeAttendanceToggle,
+    projectState,
+    assembleState,
+    projectionFromServerDocs,
+    stateFromServerDocs,
+    toOfficialJson,
+    planWrites,
+    partitionOps,
+    evaluateGroup,
+    applyResult,
+    applyWriteToServer,
+    auditIdForOps,
+    canRead,
+    canReadOwnProfile,
+    canWrite,
+    canWriteFields,
+    canAppendAudit,
+    deniedOps,
+    isAdmin,
+    userIsApproved,
+    normalizeUser,
+    pendingProfile,
+    normalizeServiceStartTime,
+    compareServicesWithinDay,
+    compareServicesNewestFirst,
+    sortServicesNewestFirst,
+    attendanceRanking,
+    validateRelationships,
+    countState,
+    analyzeImport,
+    planImport,
+    verifyImport,
+    serverHasDesired,
+    applyOpsToState,
+    rebaseOntoServer,
+    withinSparkDailyLimit,
+    representativeTestUsage,
+    fieldLabel,
+    findById,
+    indexById
+  };
+});

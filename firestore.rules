@@ -1,0 +1,117 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userData() {
+      return get(userPath()).data;
+    }
+
+    function isApproved() {
+      return signedIn()
+        && exists(userPath())
+        && userData().status == 'approved';
+    }
+
+    function isAdmin() {
+      return isApproved() && userData().roles.hasAny(['administrator']);
+    }
+
+    function hasRole(role) {
+      return isAdmin() || (isApproved() && userData().roles.hasAny([role]));
+    }
+
+    function stampsWriter() {
+      return request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.revision is int
+        && request.resource.data.revision > 0;
+    }
+
+    function bumpsRevision() {
+      return request.resource.data.revision == resource.data.revision + 1;
+    }
+
+    function legalUntouched() {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['corporateVoting']);
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.status == 'pending'
+        && request.resource.data.roles.size() == 0
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if isAdmin() && stampsWriter();
+      allow delete: if false;
+    }
+
+    match /members/{id} {
+      allow read: if isApproved();
+      allow create: if hasRole('membershipRecorder') && stampsWriter();
+      allow update: if hasRole('membershipRecorder')
+        && stampsWriter()
+        && bumpsRevision()
+        && (isAdmin() || legalUntouched());
+      allow delete: if false;
+    }
+
+    match /families/{id} {
+      allow read: if isApproved();
+      allow create: if hasRole('membershipRecorder') && stampsWriter();
+      allow update: if hasRole('membershipRecorder') && stampsWriter() && bumpsRevision();
+      allow delete: if false;
+    }
+
+    match /familyMembers/{id} {
+      allow read: if isApproved();
+      allow create: if hasRole('membershipRecorder') && stampsWriter();
+      allow update: if hasRole('membershipRecorder') && stampsWriter() && bumpsRevision();
+      allow delete: if isAdmin();
+    }
+
+    match /services/{id} {
+      allow read: if isApproved();
+      allow create: if hasRole('serviceRecorder') && stampsWriter();
+      allow update: if hasRole('serviceRecorder') && stampsWriter() && bumpsRevision();
+      allow delete: if false;
+    }
+
+    match /attendance/{id} {
+      allow read: if isApproved();
+      allow create: if hasRole('attendanceRecorder') && stampsWriter();
+      allow update: if hasRole('attendanceRecorder') && stampsWriter() && bumpsRevision();
+      allow delete: if hasRole('attendanceRecorder');
+    }
+
+    match /boardMinutes/{id} {
+      allow read: if isApproved();
+      allow create: if isAdmin() && stampsWriter();
+      allow update: if isAdmin() && stampsWriter() && bumpsRevision();
+      allow delete: if false;
+    }
+
+    match /settings/{id} {
+      allow read: if isApproved();
+      allow create: if isAdmin() && stampsWriter();
+      allow update: if isAdmin() && stampsWriter() && bumpsRevision();
+      allow delete: if false;
+    }
+
+    match /auditLogs/{id} {
+      allow read: if isAdmin();
+      allow create: if isApproved()
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.at is string;
+      allow update, delete: if false;
+    }
+  }
+}

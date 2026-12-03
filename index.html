@@ -47,7 +47,12 @@
       .form-row-modal{grid-template-columns:1fr 1fr;}
     }
     /* Sticky header: wrap cleanly on iPad / narrow windows */
+    #authGate{z-index:70;}
+    #conflictModal{z-index:80;}
     .app-header-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0.5rem;min-width:0;}
+    .app-header-actions > .header-meta{flex:1 1 100%;}
+    body.cloud-official #btnSaveToDrive,
+    body.cloud-official #btnOpenFromDrive{display:none;}
     .tab-bar{display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;min-width:0;}
     .tab-bar-scroll{display:flex;flex:1 1 auto;flex-wrap:nowrap;gap:0.5rem;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px;min-width:0;max-width:100%;}
     .tab-bar-scroll::-webkit-scrollbar{height:4px;}
@@ -395,10 +400,21 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-11-11.6</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-03.1</div>
         </div>
       </div>
       <div class="app-header-actions">
+        <div id="cloudStatusBar" class="header-meta hidden rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span id="cloudUserLine">Not signed in</span>
+            <span id="cloudConnLine">Offline</span>
+            <span id="cloudSaveLine">Saved</span>
+            <span id="cloudSyncLine">Last sync: —</span>
+            <button type="button" id="btnCloudRetry" class="hidden rounded-lg border bg-white px-2 py-1">Retry save</button>
+            <button type="button" id="btnCloudSignOut" class="rounded-lg border bg-white px-2 py-1">Sign out</button>
+          </div>
+          <div id="cloudErrorLine" class="mt-1 hidden text-rose-700"></div>
+        </div>
         <div id="driveStatus" class="rounded-xl border px-3 py-2 text-xs flex items-center gap-2 border-slate-300 bg-slate-100 text-slate-600" title="Whether your latest changes have been saved to a JSON file (e.g. in Google Drive).">
           <span class="size-2 rounded-full bg-slate-400"></span>
           <span id="driveStatusText">Cache-only</span>
@@ -704,6 +720,40 @@
           <!-- SETTINGS TAB -->
           <div id="tab-settings" class="mt-4 hidden">
             <div class="grid gap-4 md:grid-cols-2 min-w-0">
+              <div class="rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
+                <h3 class="font-semibold">Database</h3>
+                <p class="mt-1 text-sm text-slate-500">Official saves write one record at a time to Cloud Firestore. The JSON file remains the backup copy for the church Google Drive.</p>
+                <div class="mt-3 grid gap-1 text-sm text-slate-700">
+                  <div>Connection: <span id="cloudProjectLine" class="mono">Local file mode</span></div>
+                  <div>Region: <span id="cloudRegionLine">Toronto (northamerica-northeast2) when the church project is created</span></div>
+                  <div>Session usage: <span id="cloudUsageLine" class="mono">—</span></div>
+                </div>
+              </div>
+
+              <div id="cloudUsersPanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
+                <h3 class="font-semibold">Authorized users</h3>
+                <p class="mt-1 text-sm text-slate-500">A person can hold more than one role. New Google accounts stay pending and cannot open church records until an administrator approves them.</p>
+                <div id="cloudUsersList" class="mt-3 grid gap-2"></div>
+              </div>
+
+              <div id="cloudImportPanel" class="rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
+                <h3 class="font-semibold">JSON import, export, and recovery</h3>
+                <p class="mt-1 text-sm text-slate-500">Administrators can preview an official church JSON file, run a dry run, then import it without creating duplicates. Export writes <span class="mono">church-recorder-backup-YYYY-MM-DD_HHmmss.json</span> in the America/Toronto timezone. Move that file into the church Google Drive folder. Managed backup is not used on the Spark plan.</p>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <button type="button" id="btnCloudExport" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Download backup JSON</button>
+                  <label class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50 cursor-pointer">Choose JSON
+                    <input id="fileCloudImport" type="file" accept="application/json,.json" class="hidden" />
+                  </label>
+                  <button type="button" id="btnCloudSeed" class="hidden rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Load synthetic demo</button>
+                </div>
+                <label class="mt-3 flex items-center gap-2 text-sm"><input id="chkCloudDryRun" type="checkbox" class="size-4" checked /> Dry run (preview only)</label>
+                <div id="cloudImportPreview" class="mt-3 text-sm text-slate-600">No file selected.</div>
+                <div class="mt-3 flex flex-wrap gap-2">
+                  <button type="button" id="btnCloudDryRun" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Run dry run</button>
+                  <button type="button" id="btnCloudImport" class="rounded-xl bg-slate-900 px-3 py-2 text-sm text-white hover:bg-slate-800">Import into database</button>
+                </div>
+              </div>
+
               <div class="rounded-2xl border bg-white p-4 md:col-span-2 data-files-card min-w-0">
                 <div class="min-w-0">
                   <h3 class="font-semibold">Church Records</h3>
@@ -1263,6 +1313,31 @@
     </div>
   </div>
 
+  <div id="authGate" class="no-print hidden fixed inset-0 z-40 flex items-start justify-center bg-slate-900/50 px-4 py-10">
+    <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+      <h2 class="text-lg font-semibold">Church records</h2>
+      <p id="authGateMessage" class="mt-2 text-sm text-slate-700">Sign in with an authorized Google account.</p>
+      <p id="authGateDetail" class="mt-2 text-xs text-slate-500"></p>
+      <div class="mt-4 flex flex-wrap gap-2">
+        <button type="button" id="btnGoogleSignIn" class="rounded-xl bg-emerald-600 px-3 py-2 text-sm text-white hover:bg-emerald-700">Sign in with Google</button>
+        <button type="button" id="btnUseLocalSandbox" class="hidden rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Local sandbox only</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="conflictModal" class="no-print hidden fixed inset-0 z-50 flex items-start justify-center bg-slate-900/50 px-4 py-10">
+    <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
+      <h2 class="text-lg font-semibold">This field was changed by someone else</h2>
+      <p class="mt-1 text-sm text-slate-600">Your other edits are still here. Choose which value to keep for each conflict below.</p>
+      <div id="conflictBody" class="mt-3 grid max-h-[50vh] gap-2 overflow-auto"></div>
+      <div class="mt-4 flex flex-wrap gap-2">
+        <button type="button" id="btnConflictKeepMine" class="rounded-xl bg-emerald-600 px-3 py-2 text-sm text-white">Keep mine</button>
+        <button type="button" id="btnConflictKeepTheirs" class="rounded-xl border px-3 py-2 text-sm">Keep the saved value</button>
+        <button type="button" id="btnConflictClose" class="rounded-xl border px-3 py-2 text-sm">Close</button>
+      </div>
+    </div>
+  </div>
+
   <!-- TOAST -->
   <div id="toast" class="no-print fixed bottom-4 right-4 z-50 hidden max-w-sm rounded-xl border bg-white px-4 py-3 text-sm shadow-lg">
     <div id="toastMsg" class="text-slate-900"></div>
@@ -1271,6 +1346,8 @@
   <script src="family-domain.js"></script>
   <script src="voter-eligibility.js"></script>
   <script src="member-address-import.js"></script>
+  <script src="church-model.js"></script>
+  <script src="firebase-client.js"></script>
   <script>
     if(typeof FamilyDomain === 'undefined'){
       alert('family-domain.js failed to load. Keep family-domain.js in the same folder as index.html, then refresh.');
@@ -1613,6 +1690,13 @@
 
     function saveState(){
       try{
+        if(window.ChurchCloud && ChurchCloud.isOfficialMode()){
+          localStorage.setItem('church.recorder.v2.cache', JSON.stringify(state));
+          setStorageWarning(false);
+          ChurchCloud.armDeferral();
+          ChurchCloud.afterLocalSave();
+          return true;
+        }
         if(!_suppressDirtyFlag){
           state.meta = state.meta || {};
           state.meta.dirty = true;
@@ -1692,6 +1776,7 @@
     const toastMsgEl = document.getElementById('toastMsg');
     let toastTimer = null;
     function toast(msg){
+      if(window.ChurchCloud && ChurchCloud.queueToast(msg)) return;
       if(!toastEl || !toastMsgEl) return;
       toastMsgEl.textContent = msg;
       toastEl.classList.remove('hidden');
@@ -1766,7 +1851,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-11-11.6';
+    const APP_BUILD = '2026-12-03.1';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -2497,6 +2582,9 @@
 
     // Editing flags
     const isEditing = { service: false, member: false };
+    let memberEditBaseline = null;
+    let serviceEditBaseline = null;
+    let attendanceEditBaseline = null;
     let _memberEditInPopup = false;
     let _memberWorkspaceHome = null;
 
@@ -2529,6 +2617,7 @@
       document.getElementById('serviceDate').value = todayLocalISO();
       const startTimeEl = document.getElementById('serviceStartTime');
       if(startTimeEl) startTimeEl.value = '';
+      serviceEditBaseline = null;
       updateEsscFieldsVisibility();
     }
 
@@ -2539,6 +2628,7 @@
       document.getElementById('memberStatus').value = 'Active';
       fillCorporateVotingForm(null);
       isEditing.member = false;
+      memberEditBaseline = null;
       formTitle.textContent = activeTab() === 'members' ? 'Members' : formTitle.textContent;
       const memberFormHeading = document.getElementById('memberFormHeading');
       if(memberFormHeading && activeTab() === 'members') memberFormHeading.textContent = 'Add Member';
@@ -4712,6 +4802,8 @@
       if(!service) return;
 
       const attendedBy = service.attendedBy || [];
+      attendanceEditBaseline = attendedBy.slice();
+      if(window.ChurchCloud && ChurchCloud.isOfficialMode()) ChurchCloud.watchAttendance(serviceId);
       const content = document.getElementById('attendanceContent');
 
       const members = state.members.slice().sort(compareMembersForAttendance);
@@ -4828,8 +4920,15 @@
         checkboxes.forEach(cb => {
           if(cb.checked) newAttendedBy.push(cb.getAttribute('data-member-id'));
         });
-        service.attendedBy = newAttendedBy;
-        service.attendance = newAttendedBy.length;
+        const checkedIds = newAttendedBy;
+        const latestIds = (window.ChurchCloud && ChurchCloud.isOfficialMode())
+          ? ChurchCloud.serverAttendanceIds(service.id)
+          : (service.attendedBy || []);
+        const baselineIds = attendanceEditBaseline || (service.attendedBy || []);
+        service.attendedBy = (window.ChurchModel && window.ChurchCloud && ChurchCloud.isOfficialMode())
+          ? ChurchModel.mergeAttendanceToggle({ baselineIds, checkedIds, latestIds })
+          : checkedIds;
+        service.attendance = service.attendedBy.length;
         service.attendanceRecordedAt = new Date().toISOString();
         const ok = saveState();
         if(ok){
@@ -5107,12 +5206,16 @@
       const tab = activeTab();
       if(tab === 'services') renderServices();
       if(tab === 'members') renderMembers();
-      if(tab === 'attendance') renderAttendance();
+      if(tab === 'attendance'){
+        if(window.ChurchCloud && ChurchCloud.shouldKeepAttendanceUi()) renderAttendanceCalendar();
+        else renderAttendance();
+      }
       if(tab === 'reports') renderSelectedReport();
       if(tab === 'families') renderFamiliesTab();
       if(tab === 'settings'){
         // chips are already rendered
       }
+      if(window.ChurchCloud) ChurchCloud.applyRoleGuards();
     }
 
     // IMPORTANT: The Edit function for Members MUST NEVER be removed.
@@ -5143,6 +5246,7 @@
       document.getElementById('serviceEsscDateFrom').value = s.esscDateFrom || s.date || '';
       document.getElementById('serviceEsscDateTo').value = s.esscDateTo || s.esscDateFrom || s.date || '';
       updateEsscFieldsVisibility();
+      serviceEditBaseline = JSON.parse(JSON.stringify(s));
 
       // Scroll to form so user sees it
       serviceForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -5222,12 +5326,19 @@
         }
 
         if(existing) {
-          // Preserve ID, roster, and recorded-attendance status when editing date/time/details
+          // Preserve ID, roster, and recorded-attendance status when editing date/time/details.
+          // Only fields changed since the form opened are written onto the latest record.
           record.id = existing.id;
-          record.attendedBy = existingAttendedBy;
-          record.attendance = existingAttendedBy.length;
+          record.attendedBy = existing.attendedBy || [];
+          record.attendance = record.attendedBy.length;
           if(existing.attendanceRecordedAt) record.attendanceRecordedAt = existing.attendanceRecordedAt;
-          state.services[existingIdx] = record;
+          const merged = (serviceEditBaseline && window.ChurchModel)
+            ? ChurchModel.overlayChanges(existing, serviceEditBaseline, record)
+            : record;
+          merged.id = existing.id;
+          merged.attendedBy = existing.attendedBy || [];
+          merged.attendance = merged.attendedBy.length;
+          state.services[existingIdx] = merged;
         } else {
           record.attendedBy = [];
           record.attendance = 0;
@@ -5535,6 +5646,7 @@
       fillCorporateVotingForm(m);
       renderFamilies();
       renderMemberFamilyCard(m);
+      memberEditBaseline = JSON.parse(JSON.stringify(m));
       openMemberEditPopup('Edit Member');
     }
 
@@ -5644,7 +5756,13 @@
       };
 
       const idx = state.members.findIndex(x => x.id === record.id);
-      if(idx >= 0) state.members[idx] = record; else state.members.push(record);
+      if(idx >= 0){
+        const merged = (memberEditBaseline && window.ChurchModel)
+          ? ChurchModel.overlayChanges(state.members[idx], memberEditBaseline, record)
+          : record;
+        merged.id = state.members[idx].id;
+        state.members[idx] = merged;
+      } else state.members.push(record);
       const ok = saveState();
       if(ok){
         toast('Member saved');
@@ -6643,6 +6761,16 @@
         if(!parsed || typeof parsed !== 'object') throw new Error('Invalid');
       }catch(err){
         alert('Could not read this file. Please choose a valid exported JSON file.');
+        return;
+      }
+
+      if(window.ChurchCloud && ChurchCloud.isOfficialMode()){
+        if(!window.ChurchModel || !ChurchModel.canWrite(ChurchCloud.getUser(), 'migration')){
+          alert('Only an administrator can import JSON into the shared database.');
+          return;
+        }
+        setActiveTab('settings');
+        ChurchCloud.openMigrationPreview(parsed, file.name || 'JSON');
         return;
       }
 
@@ -7910,22 +8038,36 @@
 
     document.getElementById('btnUndoAddressImport')?.addEventListener('click', undoLastAddressImport);
 
-    window.addEventListener('beforeunload', () => {
-      // Undo is session-only until Save to Drive; clearing reference on unload is implicit.
+    window.addEventListener('beforeunload', (event) => {
+      if(window.ChurchCloud && ChurchCloud.hasPending()){
+        event.preventDefault();
+        event.returnValue = '';
+      }
     });
 
-    if(document.readyState === 'loading'){
-      document.addEventListener('DOMContentLoaded', () => {
-        storageSelfTest();
-        resetServiceForm();
-        setDefaultServiceMonth();
-        render();
-      });
-    } else {
+    function bootApp(){
       storageSelfTest();
       resetServiceForm();
       setDefaultServiceMonth();
-      render();
+      if(window.ChurchCloud){
+        ChurchCloud.boot({
+          getState: () => state,
+          setState: (next) => { state = next; },
+          freshState: () => migrateAppState(defaults()),
+          render: () => render(),
+          showToast: (msg) => toast(msg),
+          isAttendanceEditorOpen: () => !!document.getElementById('btnSaveAttendance'),
+          exportBackup: () => exportDatedBackupDownload()
+        });
+      } else {
+        render();
+      }
+    }
+
+    if(document.readyState === 'loading'){
+      document.addEventListener('DOMContentLoaded', bootApp);
+    } else {
+      bootApp();
     }
     </script>
 </body>
