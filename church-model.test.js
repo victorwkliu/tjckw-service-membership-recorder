@@ -483,6 +483,46 @@ run('synthetic seed file is fictional and importable', () => {
   assert.strictEqual(verified.ok, true, verified.errors.join('\n'));
 });
 
+run('empty cloud startup plans no writes, and a real member edit still does', () => {
+  const shell = Model.emptyShell();
+  const remote = Model.stateFromServerDocs({}, shell);
+  assert.deepStrictEqual(Model.planWrites(remote, Model.clone(remote), {}).ops, []);
+
+  const rendered = Model.clone(remote);
+  rendered.meta = {
+    driveFolderLabel: 'Google Drive → My Drive → Service&Membership Record',
+    driveFolderUrl: '',
+    expectedOfficialFilename: 'church-recorder-data.json',
+    liveAppUrl: 'https://victorwkliu.github.io/tjckw-service-membership-recorder/',
+    appSourceFolderLabel: '',
+    appSourceFolderUrl: '',
+    sourceRepoUrl: 'https://github.com/victorwkliu/tjckw-service-membership-recorder',
+    driveLocationHint: 'Google Drive → My Drive → Service&Membership Record'
+  };
+  const displayOps = Model.planWrites(remote, rendered, {}).ops;
+  assert.strictEqual(displayOps.length, 1);
+  assert.strictEqual(displayOps[0].collection, 'settings');
+  assert.strictEqual(displayOps[0].id, 'app');
+  assert.deepStrictEqual(Object.keys(displayOps[0].fields).sort(), [
+    'meta.appSourceFolderLabel',
+    'meta.appSourceFolderUrl',
+    'meta.driveFolderLabel',
+    'meta.driveFolderUrl',
+    'meta.driveLocationHint',
+    'meta.expectedOfficialFilename',
+    'meta.liveAppUrl',
+    'meta.sourceRepoUrl'
+  ]);
+
+  const edited = Model.clone(remote);
+  edited.members.push({ id: 'm-new', firstName: 'Ada', lastName: 'Lovelace', status: 'Active', membershipCategory: 'Member' });
+  const editOps = Model.planWrites(remote, edited, {}).ops;
+  assert.strictEqual(editOps.length, 1);
+  assert.strictEqual(editOps[0].collection, 'members');
+  assert.strictEqual(editOps[0].id, 'm-new');
+  assert.strictEqual(editOps[0].type, 'create');
+});
+
 if (failed) {
   console.error(failed + ' failed');
   process.exit(1);

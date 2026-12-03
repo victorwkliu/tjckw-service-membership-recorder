@@ -52,7 +52,9 @@
     .app-header-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0.5rem;min-width:0;}
     .app-header-actions > .header-meta{flex:1 1 100%;}
     body.cloud-official #btnSaveToDrive,
-    body.cloud-official #btnOpenFromDrive{display:none;}
+    body.cloud-official #btnOpenFromDrive,
+    body.cloud-official #driveStatus,
+    body.cloud-official #driveFreshnessBanner{display:none;}
     .tab-bar{display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;min-width:0;}
     .tab-bar-scroll{display:flex;flex:1 1 auto;flex-wrap:nowrap;gap:0.5rem;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px;min-width:0;max-width:100%;}
     .tab-bar-scroll::-webkit-scrollbar{height:4px;}
@@ -400,7 +402,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-03.2</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-03.3</div>
         </div>
       </div>
       <div class="app-header-actions">
@@ -1852,7 +1854,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-03.2';
+    const APP_BUILD = '2026-12-03.3';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -1958,7 +1960,6 @@
     }
 
     async function updateDriveLocationSettingsUI(){
-      ensureSharedLocationsMeta(state);
       const fillIfIdle = (id, value) => {
         const el = document.getElementById(id);
         if(el && document.activeElement !== el) el.value = value || '';

@@ -164,7 +164,20 @@ async function main() {
   await harness.context.ChurchCloud.boot({
     getState: harness.getState,
     setState: harness.setState,
-    freshState: () => ChurchModel.emptyShell(),
+    freshState() {
+      const shell = ChurchModel.emptyShell();
+      shell.meta = {
+        driveFolderLabel: 'Google Drive → My Drive → Service&Membership Record',
+        driveFolderUrl: '',
+        expectedOfficialFilename: 'church-recorder-data.json',
+        liveAppUrl: 'https://victorwkliu.github.io/tjckw-service-membership-recorder/',
+        appSourceFolderLabel: '',
+        appSourceFolderUrl: '',
+        sourceRepoUrl: 'https://github.com/victorwkliu/tjckw-service-membership-recorder',
+        driveLocationHint: 'Google Drive → My Drive → Service&Membership Record'
+      };
+      return shell;
+    },
     render() { rendered += 1; },
     showToast(message) { harness.toasts.push(message); },
     isAttendanceEditorOpen: () => false,
@@ -182,7 +195,31 @@ async function main() {
   assert.strictEqual(conn.textContent, 'Connected');
   assert.deepStrictEqual(harness.toasts, []);
   assert.strictEqual(harness.elements.get('authGate').classList.contains('hidden'), true);
+  assert.deepStrictEqual(harness.context.ChurchCloud.pendingOps(), []);
+  assert.strictEqual(harness.context.ChurchCloud.hasPending(), false);
+  assert.strictEqual(harness.elements.get('cloudSaveLine').textContent, 'No unsaved changes');
+  assert.strictEqual(harness.elements.get('btnCloudRetry').classList.contains('hidden'), true);
   console.log('ok - cloud initialization without an import');
+
+  const local = harness.getState();
+  local.members.push({ id: 'm-new', firstName: 'Ada', lastName: 'Lovelace', status: 'Active', membershipCategory: 'Member' });
+  assert.strictEqual(harness.context.ChurchCloud.pendingOps().length, 1);
+  assert.strictEqual(harness.context.ChurchCloud.pendingOps()[0].collection, 'members');
+  harness.context.ChurchCloud.afterLocalSave();
+  await flush();
+  assert.strictEqual(harness.context.ChurchCloud.hasPending(), true);
+  assert.strictEqual(harness.elements.get('cloudSaveLine').textContent, 'Unsaved changes');
+  assert.strictEqual(harness.elements.get('btnCloudRetry').classList.contains('hidden'), false);
+  assert.strictEqual(harness.getState().members.some((member) => member.id === 'm-new'), true);
+  console.log('ok - failed save keeps the edit and retry');
+
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  const uiStart = html.indexOf('async function updateDriveLocationSettingsUI');
+  const uiEnd = html.indexOf('function updateDriveFreshnessBanner');
+  assert.ok(uiStart > 0 && uiEnd > uiStart);
+  assert.strictEqual(html.slice(uiStart, uiEnd).includes('ensureSharedLocationsMeta'), false);
+  assert.ok(html.includes('body.cloud-official #driveStatus'));
+  console.log('ok - cloud render does not copy Drive display defaults into records');
 }
 
 main().catch((err) => {

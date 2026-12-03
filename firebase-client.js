@@ -56,6 +56,7 @@
   let status = 'offline';
   let online = typeof navigator === 'undefined' ? true : navigator.onLine;
   let toastArmed = false;
+  let saveChain = Promise.resolve();
   const toastQueue = [];
   const unsubs = [];
   const loadedAttendanceServices = new Set();
@@ -71,13 +72,17 @@
   function getUser() { return user; }
   function getAckedState() { return acked; }
   function shouldKeepAttendanceUi() { return keepAttendanceUi; }
-  function hasPending() {
-    if (!official || !acked) return false;
+  function pendingOps() {
+    if (!official || !acked) return [];
     try {
-      return ChurchModel.planWrites(acked, hooks.getState(), revisions).ops.length > 0;
+      return ChurchModel.planWrites(acked, hooks.getState(), revisions).ops;
     } catch (err) {
-      return false;
+      return [];
     }
+  }
+
+  function hasPending() {
+    return pendingOps().length > 0;
   }
 
   function loadScript(src) {
@@ -172,7 +177,7 @@
       if (status === 'saving') saveLine.textContent = 'Saving…';
       else if (status === 'error') saveLine.textContent = 'Unsaved changes';
       else if (hasPending()) saveLine.textContent = 'Unsaved changes';
-      else saveLine.textContent = 'Saved';
+      else saveLine.textContent = 'No unsaved changes';
     }
     if (syncLine) syncLine.textContent = formatSync(lastSyncAt);
     if (errorLine) {
@@ -948,6 +953,7 @@
     queueToast,
     armDeferral,
     hasPending,
+    pendingOps,
     retry: () => persist(false),
     signOut,
     openMigrationPreview,
