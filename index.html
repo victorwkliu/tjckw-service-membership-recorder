@@ -7,6 +7,8 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <title>Church Service & Membership Recorder</title>
+  <!-- V2 design tokens and shared components. Loaded first so its cascade layers rank below Tailwind utilities. -->
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-04.10" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -20,7 +22,6 @@
     html,body{max-width:100%;overflow-x:hidden;}
     button,[role="button"],label{max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;}
     .flex,.inline-flex,.flex > *,.inline-flex > *{min-width:0;}
-    .tab-btn[aria-selected="true"]{background:#0f172a;color:white;}
     .mono{font-variant-numeric: tabular-nums;}
     /* Prevent inputs/selects from overflowing narrow grid columns (PC sidebar + iPad).
        Exclude checkboxes/radios — width:100% breaks horizontal attendance rows. */
@@ -29,37 +30,7 @@
     textarea{min-width:0;max-width:100%;width:100%;box-sizing:border-box;}
     input[type="checkbox"],
     input[type="radio"]{width:auto;min-width:1rem;max-width:none;flex-shrink:0;}
-    #rolesPermissionsPanel .role-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;}
-    #rolesPermissionsPanel .role-toolbar > button,
-    #rolesPermissionsPanel .role-actions > button{width:auto;flex:0 0 auto;white-space:nowrap;overflow-wrap:normal;}
-    #rolesPermissionsPanel #roleSelect{
-      width:100%;max-width:100%;flex:1 1 100%;
-      appearance:none;-webkit-appearance:none;
-      border:1px solid #94a3b8;border-radius:0.6rem;background-color:#f8fafc;
-      padding:0.55rem 2.5rem 0.55rem 0.75rem;font-size:0.875rem;font-weight:500;color:#0f172a;
-      background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='%23334155'%3E%3Cpath d='M5.5 7.5 10 12l4.5-4.5' stroke='%23334155' stroke-width='2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-      background-repeat:no-repeat;background-position:right 0.7rem center;background-size:1.15rem;
-    }
-    #rolesPermissionsPanel #roleSelect:hover{border-color:#64748b;}
-    #rolesPermissionsPanel #roleSelect:focus{outline:2px solid #0f172a;outline-offset:1px;}
-    #rolesPermissionsPanel .role-toolbar > button{padding:0.5rem 0.75rem;}
-    @media (min-width: 700px){
-      #rolesPermissionsPanel #roleSelect{width:auto;min-width:16rem;max-width:21.875rem;flex:1 1 18.75rem;}
-    }
-    @media (min-width: 1024px){
-      #rolesPermissionsPanel .role-toolbar{flex-wrap:nowrap;}
-      #rolesPermissionsPanel #roleSelect{width:20rem;min-width:18.75rem;flex:0 0 20rem;}
-    }
-    #rolesPermissionsPanel .role-grid{display:grid;grid-template-columns:1fr;gap:0.5rem;}
-    #rolesPermissionsPanel .role-row{display:flex;align-items:center;justify-content:space-between;gap:0.5rem;min-width:0;}
-    #rolesPermissionsPanel .role-segment{display:inline-flex;flex:0 0 auto;min-width:max-content;}
-    #rolesPermissionsPanel .role-segment > button{width:auto;max-width:none;min-width:2.75rem;flex:0 0 auto;white-space:nowrap;overflow-wrap:normal;}
-    @media (min-width: 700px){
-      #rolesPermissionsPanel .role-grid{grid-template-columns:1fr 1fr;}
-    }
-    @media (min-width: 1100px){
-      #rolesPermissionsPanel .role-grid{grid-template-columns:1fr 1fr 1fr;}
-    }
+    /* Roles & Permissions, header, navigation, and shared controls are styled by v2-design.css. */
     .attendance-row{display:flex;align-items:center;gap:0.75rem;padding:0.5rem 0.75rem;border-radius:0.75rem;border:1px solid #e2e8f0;cursor:pointer;min-width:0;}
     .attendance-row:hover{background:#f8fafc;}
     .attendance-row.is-present{background:#ecfdf5;border-color:#6ee7b7;}
@@ -80,8 +51,6 @@
     /* Sticky header: wrap cleanly on iPad / narrow windows */
     #authGate{z-index:70;}
     #conflictModal{z-index:80;}
-    .app-header-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:0.5rem;min-width:0;}
-    .app-header-actions > .header-meta{flex:1 1 100%;}
     body.cloud-official #btnSaveToDrive,
     body.cloud-official #btnOpenFromDrive,
     body.cloud-official #driveStatus,
@@ -117,9 +86,6 @@
     body.cloud-official[data-backup-export="0"] #btnIpadExportJson,
     body.cloud-official[data-backup-export="0"] #cloudImportPanel{display:none !important;}
     body.cloud-official[data-quick-add="0"] #btnQuickAdd{display:none !important;}
-    .tab-bar{display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;min-width:0;}
-    .tab-bar-scroll{display:flex;flex:1 1 auto;flex-wrap:nowrap;gap:0.5rem;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px;min-width:0;max-width:100%;}
-    .tab-bar-scroll::-webkit-scrollbar{height:4px;}
     .responsive-actions,.control-pair,.modal-footer,.chip-list{display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;min-width:0;max-width:100%;}
     .responsive-actions > *,.control-pair > *,.modal-footer > *{min-width:0;max-width:100%;}
     .responsive-actions > input,.responsive-actions > select,.control-pair > input,.control-pair > select{flex:1 1 10rem;}
@@ -370,19 +336,13 @@
       #mainPanel,#sidePanel{grid-column:span 12 / span 12;}
     }
     @media (max-width: 1099px){
-      .app-header{flex-direction:column;align-items:stretch !important;}
-      .app-header-brand{width:100%;}
-      .app-header-actions{justify-content:flex-start;width:100%;}
-      .app-header-actions > *{flex:1 1 auto;}
-      .app-header-actions .header-btn{text-align:center;}
       .responsive-actions,.modal-footer{width:100%;}
       .responsive-actions > button,.responsive-actions > label,.modal-footer > button,.modal-footer > label{flex:1 1 9rem;text-align:center;}
       #toast{left:1rem;right:1rem;max-width:none;}
     }
     @media (max-width: 639px){
       main{padding-left:0.75rem !important;padding-right:0.75rem !important;}
-      .app-header{padding-left:0.75rem !important;padding-right:0.75rem !important;}
-      .app-header-actions > *{flex:1 1 calc(50% - 0.5rem);}
+      .tjc-header-inner,.tjc-nav{padding-left:0.75rem;padding-right:0.75rem;}
       #driveStatus,#storageWarning{flex-basis:100%;}
       .responsive-actions > button,.responsive-actions > label{flex-basis:calc(50% - 0.5rem);}
       .responsive-actions > input,.responsive-actions > select{flex:1 1 100%;}
@@ -457,44 +417,66 @@
     }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900">
-  <header class="no-print sticky top-0 z-30 border-b bg-white/80 backdrop-blur">
-    <div class="app-header mx-auto max-w-7xl px-4 py-4 flex items-center justify-between gap-4">
-      <div class="app-header-brand flex items-center gap-3 min-w-0">
-        <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
-        <div class="min-w-0">
-          <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.9</div>
+<body class="tjc-body">
+  <header class="no-print tjc-header">
+    <div class="tjc-header-inner">
+      <!-- The registered logo file is shown unmodified. Only its proportional size, placement and spacing are set (see v2-design.css). -->
+      <div class="tjc-brand">
+        <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo" width="48" height="48" />
+        <div class="tjc-brand-text">
+          <h1 class="tjc-app-name">Church Service & Membership Recorder</h1>
+          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.10</div>
         </div>
       </div>
-      <div class="app-header-actions">
-        <div id="cloudStatusBar" class="header-meta hidden rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700">
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span id="cloudUserLine">Not signed in</span>
-            <span id="cloudConnLine">Offline</span>
-            <span id="cloudSaveLine">Saved</span>
-            <span id="cloudSyncLine">Last sync: —</span>
-            <button type="button" id="btnCloudRetry" class="hidden rounded-lg border bg-white px-2 py-1">Retry save</button>
-            <button type="button" id="btnCloudSignOut" class="rounded-lg border bg-white px-2 py-1">Sign out</button>
+      <div class="tjc-header-tools">
+        <div id="cloudStatusBar" class="tjc-status hidden" role="group" aria-label="Signed-in account and connection status">
+          <div class="tjc-identity">
+            <span id="cloudAvatar" class="tjc-avatar" aria-hidden="true">?</span>
+            <div class="tjc-identity-text">
+              <span id="cloudUserLine" class="tjc-user-name">Not signed in</span>
+              <span id="cloudRoleLine" class="tjc-role-list"></span>
+            </div>
           </div>
-          <div id="cloudErrorLine" class="mt-1 hidden text-rose-700"></div>
+          <div class="tjc-status-badges">
+            <span id="cloudConnBadge" class="badge" data-tone="neutral"><span class="badge-dot" aria-hidden="true"></span><span id="cloudConnLine">Offline</span></span>
+            <span id="cloudSaveBadge" class="badge" data-tone="neutral"><span class="badge-dot" aria-hidden="true"></span><span id="cloudSaveLine">Saved</span></span>
+            <span id="cloudSyncLine" class="tjc-sync">Last sync: —</span>
+          </div>
+          <div class="tjc-status-actions">
+            <button type="button" id="btnCloudRetry" class="btn btn-secondary btn-sm hidden"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4.5V9h-4.5"/></svg>Retry save</button>
+            <button type="button" id="btnCloudSignOut" class="btn btn-ghost btn-sm"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4.5H6.5a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2H9"/><path d="m14 8 4 4-4 4M18 12H9"/></svg>Sign out</button>
+          </div>
+          <div id="cloudErrorLine" class="alert tjc-status-error hidden" data-tone="danger" role="alert"></div>
         </div>
-        <div id="driveStatus" class="rounded-xl border px-3 py-2 text-xs flex items-center gap-2 border-slate-300 bg-slate-100 text-slate-600" title="Whether your latest changes have been saved to a JSON file (e.g. in Google Drive).">
+        <div id="driveStatus" class="tjc-file-status border-slate-300 bg-slate-100 text-slate-600" title="Whether your latest changes have been saved to a JSON file (e.g. in Google Drive).">
           <span class="size-2 rounded-full bg-slate-400"></span>
           <span id="driveStatusText">Cache-only</span>
         </div>
-        <div id="storageWarning" class="hidden rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900" title="If storage is blocked (private mode / policy), saves may not persist.">
+        <div id="storageWarning" class="alert hidden" title="If storage is blocked (private mode / policy), saves may not persist.">
           Storage blocked: changes may not save
         </div>
-        <button id="btnSaveToDrive" class="header-btn rounded-xl bg-emerald-600 text-white px-3 py-2 text-sm hover:bg-emerald-700" title="Save to the linked official records file">Save to linked file</button>
-        <button type="button" id="btnOpenFromDrive" class="header-btn rounded-xl border px-3 py-2 text-sm hover:bg-slate-50" title="Load the linked official records file">Load official file</button>
-        <button type="button" id="btnHelp" class="header-btn rounded-xl border px-3 py-2 text-sm hover:bg-slate-50 inline-flex items-center justify-center gap-1.5" aria-haspopup="dialog" aria-controls="helpModal">
-          <span aria-hidden="true" class="text-base leading-none font-semibold">?</span>
-          <span>Help</span>
+        <button id="btnSaveToDrive" class="btn btn-primary btn-sm" title="Save to the linked official records file">Save to linked file</button>
+        <button type="button" id="btnOpenFromDrive" class="btn btn-secondary btn-sm" title="Load the linked official records file">Load official file</button>
+        <button type="button" id="btnHelp" class="btn btn-ghost btn-sm" aria-haspopup="dialog" aria-controls="helpModal">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.4a2.5 2.5 0 1 1 3.6 2.2c-.8.4-1.2 1-1.2 1.9"/><path d="M12 17h.01"/></svg>
+          <span class="tjc-label-wide">Help</span>
         </button>
       </div>
     </div>
   </header>
+
+  <nav class="no-print tjc-nav" aria-label="Main navigation">
+    <div class="tjc-nav-bar">
+      <div class="tjc-nav-list" role="tablist" aria-label="Application sections">
+        <button id="tabServices" class="tab-btn tjc-tab" role="tab" data-tab="services" aria-selected="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 10h17"/></svg>Services</button>
+        <button id="tabMembers" class="tab-btn tjc-tab" role="tab" data-tab="members"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.25"/><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5.6a3.1 3.1 0 0 1 0 5.8M18 14.4c1.9.7 3 2.4 3 5.1"/></svg>Members</button>
+        <button id="tabAttendance" class="tab-btn tjc-tab" role="tab" data-tab="attendance"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v.5"/><path d="m9 13 2.2 2.2L15.5 11"/></svg>Attendance</button>
+        <button id="tabReports" class="tab-btn tjc-tab" role="tab" data-tab="reports"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M8.5 16v-4M12.5 16V8M16.5 16v-6"/></svg>Reports</button>
+        <button id="tabSettings" class="tab-btn tjc-tab" role="tab" data-tab="settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
+      </div>
+      <button id="btnQuickAdd" class="btn btn-primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Quick Add</button>
+    </div>
+  </nav>
 
   <div id="driveFreshnessBanner" class="no-print hidden border-b border-amber-300 bg-amber-50">
     <div class="mx-auto max-w-7xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -514,19 +496,6 @@
     <section class="grid gap-4 md:grid-cols-12">
       <div id="mainPanel" class="md:col-span-8 min-w-0">
         <div class="rounded-2xl border bg-white p-4 min-w-0 overflow-hidden">
-          <div class="tab-bar justify-between gap-3">
-            <div class="tab-bar-scroll">
-              <button id="tabServices" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="services" aria-selected="true">Services</button>
-              <button id="tabMembers" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="members">Members</button>
-              <button id="tabAttendance" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="attendance">Attendance</button>
-              <button id="tabReports" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="reports">Reports</button>
-              <button id="tabSettings" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="settings">Settings</button>
-            </div>
-            <div class="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
-              <button id="btnQuickAdd" class="shrink-0 rounded-xl bg-emerald-600 text-white px-3 py-2 text-sm hover:bg-emerald-700">+ Quick Add</button>
-            </div>
-          </div>
-
           <!-- SERVICES TAB -->
           <div id="tab-services" class="mt-4">
             <div class="flex flex-wrap items-center justify-between gap-3">
@@ -794,7 +763,7 @@
                 </div>
               </div>
 
-              <div id="rolesPermissionsPanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0"></div>
+              <div id="rolesPermissionsPanel" class="hidden tjc-card md:col-span-2"></div>
 
               <div id="cloudUsersPanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
                 <h3 class="font-semibold">Authorized users</h3>
@@ -1918,7 +1887,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-04.9';
+    const APP_BUILD = '2026-12-04.10';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';

@@ -238,6 +238,20 @@
     });
   }
 
+  function initialsOf(name) {
+    const words = String(name || '').replace(/@.*$/, '').split(/[\s._-]+/).filter(Boolean);
+    if (!words.length) return '?';
+    const first = Array.from(words[0])[0] || '';
+    const last = words.length > 1 ? (Array.from(words[words.length - 1])[0] || '') : '';
+    return (first + last).toUpperCase();
+  }
+
+  function roleDisplayName(id) {
+    if (id === ChurchModel.ADMINISTRATOR_ROLE_ID) return 'Administrator';
+    const role = roleCatalog && roleCatalog.roles ? roleCatalog.roles[id] : null;
+    return role && role.name ? role.name : id;
+  }
+
   function updateHeader() {
     const bar = document.getElementById('cloudStatusBar');
     if (bar) bar.classList.toggle('hidden', !official);
@@ -248,23 +262,39 @@
     const errorLine = document.getElementById('cloudErrorLine');
     const retry = document.getElementById('btnCloudRetry');
     if (!official) return;
-    if (userLine) {
-      userLine.textContent = user
-        ? (user.displayName || user.email || 'Signed in') + (user.roles && user.roles.length ? ' · ' + user.roles.join(', ') : '')
-        : 'Not signed in';
+    const displayName = user ? (user.displayName || user.email || 'Signed in') : 'Not signed in';
+    if (userLine) userLine.textContent = displayName;
+    const avatar = document.getElementById('cloudAvatar');
+    if (avatar) avatar.textContent = user ? initialsOf(displayName) : '?';
+    const roleLine = document.getElementById('cloudRoleLine');
+    if (roleLine) {
+      roleLine.innerHTML = user && user.roles && user.roles.length
+        ? user.roles.map((id) => '<span class="badge" data-tone="' + (id === ChurchModel.ADMINISTRATOR_ROLE_ID ? 'primary' : 'neutral') + '">' + htmlEscape(roleDisplayName(id)) + '</span>').join('')
+        : '';
     }
+    let connTone = 'neutral';
     if (connLine) {
       if (!user) connLine.textContent = 'Sign-in required';
-      else if (!ChurchModel.userIsApproved(user)) connLine.textContent = user.status === 'disabled' ? 'Disabled' : 'Not approved';
-      else connLine.textContent = !online ? 'Offline' : (ready ? 'Connected' : 'Connecting');
+      else if (!ChurchModel.userIsApproved(user)) {
+        connLine.textContent = user.status === 'disabled' ? 'Disabled' : 'Not approved';
+        connTone = user.status === 'disabled' ? 'danger' : 'warning';
+      } else {
+        connLine.textContent = !online ? 'Offline' : (ready ? 'Connected' : 'Connecting');
+        connTone = !online ? 'warning' : (ready ? 'success' : 'accent');
+      }
     }
+    const connBadge = document.getElementById('cloudConnBadge');
+    if (connBadge) connBadge.dataset.tone = connTone;
     const pending = hasPending() || status === 'saving' || status === 'error';
+    let saveTone = 'success';
     if (saveLine) {
-      if (status === 'saving') saveLine.textContent = 'Saving…';
-      else if (status === 'error') saveLine.textContent = 'Unsaved changes';
-      else if (hasPending()) saveLine.textContent = 'Unsaved changes';
+      if (status === 'saving') { saveLine.textContent = 'Saving…'; saveTone = 'accent'; }
+      else if (status === 'error') { saveLine.textContent = 'Unsaved changes'; saveTone = 'warning'; }
+      else if (hasPending()) { saveLine.textContent = 'Unsaved changes'; saveTone = 'warning'; }
       else saveLine.textContent = 'No unsaved changes';
     }
+    const saveBadge = document.getElementById('cloudSaveBadge');
+    if (saveBadge) saveBadge.dataset.tone = user ? saveTone : 'neutral';
     if (syncLine) syncLine.textContent = formatSync(lastSyncAt);
     if (errorLine) {
       errorLine.textContent = lastError || '';
@@ -668,12 +698,28 @@
     return Object.keys((after && after.roles) || {}).find((id) => !before.roles || !before.roles[id]) || '';
   }
 
+  // One outline icon family (24 px grid, 1.75 stroke, round caps). Colour comes from the text.
+  const ICON_PATHS = {
+    lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2"/>',
+    pencil: '<path d="m15 5 4 4M5 19l.8-3.6L16.4 4.8a2.1 2.1 0 0 1 3 3L8.8 18.4z"/>',
+    trash: '<path d="M4.5 7h15M10 7V5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v2M6.5 7l.8 12a2 2 0 0 0 2 1.9h5.4a2 2 0 0 0 2-1.9l.8-12"/>',
+    alert: '<path d="M12 4 3 19.5h18z"/><path d="M12 10v4.5M12 17.5h.01"/>',
+    reset: '<path d="M4 12a8 8 0 1 1 2.3 5.6"/><path d="M4 19.5V15h4.5"/>',
+    save: '<path d="M5 4.5h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1z"/><path d="M8 4.5v5h7v-5M8 20.5v-6h8v6"/>'
+  };
+
+  function icon(name) {
+    return '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">' + (ICON_PATHS[name] || '') + '</svg>';
+  }
+
   function segmentButtons(roleId, area, current) {
-    return '<div class="role-segment overflow-hidden rounded-lg border" role="group" aria-label="' + htmlEscape(AREA_LABELS[area] || area) + '">' +
+    return '<div class="role-segment segmented" role="group" aria-label="' + htmlEscape(AREA_LABELS[area] || area) + '">' +
       ['none', 'view', 'edit'].map((level) => {
         const on = level === (current || 'none');
         const label = level === 'none' ? 'None' : level === 'view' ? 'View' : 'Edit';
-        return '<button type="button" data-role-level="' + roleId + '" data-area="' + area + '" data-level="' + level + '" aria-pressed="' + (on ? 'true' : 'false') + '" class="px-2 py-1 text-xs ' + (on ? 'bg-slate-900 text-white' : 'bg-white text-slate-700') + '">' + label + '</button>';
+        return '<button type="button" data-role-level="' + roleId + '" data-area="' + area + '" data-level="' + level + '" aria-pressed="' + (on ? 'true' : 'false') + '">' + label + '</button>';
       }).join('') + '</div>';
   }
 
@@ -695,79 +741,86 @@
     const removal = roleRemovalId && roleCatalog.roles[roleRemovalId] ? roleCatalog.roles[roleRemovalId] : null;
     const affected = removal ? ChurchModel.usersWithRole([...cache.users.values()], removal.id) : [];
     const removalHtml = removal ? (
-      '<section class="rounded-xl border border-amber-300 bg-amber-50 p-3">' +
-      '<h4 class="text-sm font-semibold">Remove ' + htmlEscape(removal.name) + '</h4>' +
-      '<p class="mt-1 text-xs text-slate-700">Choose reassignment or removal for every person who has this role. Saving deletes the role first, so its grants stop immediately.</p>' +
+      '<section class="tjc-section" data-tone="danger">' +
+      '<h4 class="tjc-section-title">Remove ' + htmlEscape(removal.name) + '</h4>' +
+      '<p class="tjc-subtle">Choose reassignment or removal for every person who has this role. Saving deletes the role first, so its grants stop immediately.</p>' +
       (affected.length ? affected.map((person) => {
         const options = [{ id: ChurchModel.ADMINISTRATOR_ROLE_ID, name: 'Administrator' }].concat(roles.filter((role) => role.id !== removal.id));
-        return '<div class="mt-3 rounded-lg border bg-white p-2">' +
-          '<div class="text-sm">' + htmlEscape(person.displayName || person.email || person.uid) + '</div>' +
-          '<select class="mt-2 rounded-lg border px-2 py-1 text-xs" data-role-decision="' + person.uid + '">' +
+        return '<div class="role-removal-person">' +
+          '<div class="field"><label class="field-label" for="roleDecision_' + person.uid + '">' + htmlEscape(person.displayName || person.email || person.uid) + '</label>' +
+          '<select id="roleDecision_' + person.uid + '" class="select" data-role-decision="' + person.uid + '">' +
           '<option value="remove">Remove this assignment</option>' +
-          '<option value="reassign">Replace with the checked roles</option></select>' +
-          '<div class="mt-2">' + options.map((role) =>
-            '<label class="mr-3 text-xs"><input type="checkbox" data-reassign-uid="' + person.uid + '" data-role="' + role.id + '"> ' + htmlEscape(role.name) + '</label>'
+          '<option value="reassign">Replace with the checked roles</option></select></div>' +
+          '<div class="role-actions-grid">' + options.map((role) =>
+            '<label class="check"><input type="checkbox" data-reassign-uid="' + person.uid + '" data-role="' + role.id + '"><span>' + htmlEscape(role.name) + '</span></label>'
           ).join('') + '</div></div>';
-      }).join('') : '<p class="mt-2 text-xs">No accounts currently use this role.</p>') +
-      '<div class="mt-3 flex gap-2">' +
-      '<button type="button" class="rounded-lg border px-2 py-1 text-xs" id="btnConfirmRoleRemoval">Remove role</button>' +
-      '<button type="button" class="rounded-lg border px-2 py-1 text-xs" id="btnCancelRoleRemoval">Cancel</button>' +
-      '</div></section>'
+      }).join('') : '<p class="tjc-subtle">No accounts currently use this role.</p>') +
+      '<div class="role-footer">' +
+      '<p class="tjc-subtle">This cannot be undone from here.</p>' +
+      '<div class="role-footer-actions">' +
+      '<button type="button" class="btn btn-secondary" id="btnCancelRoleRemoval">Cancel</button>' +
+      '<button type="button" class="btn btn-danger-solid" id="btnConfirmRoleRemoval">' + icon('trash') + 'Remove role</button>' +
+      '</div></div></section>'
     ) : '';
     const dirty = !!(role && roleEditorDirty() && !removal);
     const editorHtml = role && shown && !removal ? (
-      '<section class="rounded-xl border p-3" data-role-editor="' + role.id + '">' +
-      '<div class="flex flex-wrap items-baseline justify-between gap-2">' +
-      '<h4 class="text-sm font-semibold">Function permissions</h4>' +
-      '<div class="text-xs text-slate-500 mono">' + htmlEscape(role.id) + (role.predefined ? ' · predefined' : ' · custom') + '</div></div>' +
-      (dirty ? '<p class="mt-1 text-xs text-amber-700" data-role-dirty="1">Unsaved permission changes</p>' : '') +
-      '<div class="role-grid mt-3">' + ChurchModel.PERMISSION_AREAS.map((area) =>
-        '<div class="role-row rounded-lg border px-2 py-1"><span class="text-xs font-medium text-slate-700">' + (AREA_LABELS[area] || area) + '</span>' +
+      '<section class="tjc-section" data-role-editor="' + role.id + '">' +
+      '<div class="role-summary">' +
+      '<h4 class="tjc-section-title">Function permissions</h4>' +
+      '<span class="badge" data-tone="' + (role.predefined ? 'primary' : 'accent') + '">' + (role.predefined ? 'Predefined' : 'Custom') + '</span>' +
+      (dirty ? '<span class="badge" data-tone="warning" data-role-dirty="1">' + icon('alert') + 'Unsaved permission changes</span>' : '') +
+      '<span class="role-id">' + htmlEscape(role.id) + '</span></div>' +
+      '<p class="tjc-subtle">Set None, View, or Edit for each area. When a person has several roles, the higher level applies.</p>' +
+      '<div class="role-grid">' + ChurchModel.PERMISSION_AREAS.map((area) =>
+        '<div class="role-row"><span class="role-row-label">' + (AREA_LABELS[area] || area) + '</span>' +
         segmentButtons(role.id, area, shown.permissions[area]) + '</div>'
       ).join('') + '</div>' +
-      '<div class="mt-3 border-t pt-3"><div class="text-xs font-medium text-slate-700">Imports and exports</div>' +
-      '<p class="mt-1 text-xs text-slate-500" data-export-note="1">Only an Administrator can take a complete backup. A restricted JSON export holds just the records this role can read, is named and marked as restricted, and cannot be imported as official data.</p>' +
-      '<div class="mt-2 flex flex-wrap gap-x-4 gap-y-2">' + ChurchModel.ACTION_KEYS.map((key) =>
-        '<label class="inline-flex items-center gap-2 text-xs"><input type="checkbox" data-role-action="' + role.id + '" data-action="' + key + '"' + (shown.actions[key] ? ' checked' : '') + '> ' + (ACTION_LABELS[key] || key) + '</label>'
+      '<div class="tjc-section"><h5 class="tjc-section-title">Imports and exports</h5>' +
+      '<p class="tjc-subtle" data-export-note="1">Only an Administrator can take a complete backup. A restricted JSON export holds just the records this role can read, is named and marked as restricted, and cannot be imported as official data.</p>' +
+      '<div class="role-actions-grid">' + ChurchModel.ACTION_KEYS.map((key) =>
+        '<label class="check"><input type="checkbox" data-role-action="' + role.id + '" data-action="' + key + '"' + (shown.actions[key] ? ' checked' : '') + '><span>' + (ACTION_LABELS[key] || key) + '</span></label>'
       ).join('') + '</div></div>' +
-      '<div class="role-actions mt-3 flex flex-wrap items-center justify-between gap-2">' +
-      '<button type="button" id="btnResetRoleDefaults" class="rounded-lg border px-2.5 py-1.5 text-xs"' + (role.predefined ? '' : ' disabled') + '>Reset defaults</button>' +
-      '<button type="button" id="btnSaveRolePermissions" class="rounded-lg bg-slate-900 px-3 py-1.5 text-xs text-white">Save permissions</button>' +
-      '</div></section>'
+      '<div class="role-actions role-footer">' +
+      '<p class="tjc-subtle">' + (dirty ? 'Changes are not saved until you choose Save permissions.' : 'Permissions apply on each person&#39;s next request.') + '</p>' +
+      '<div class="role-footer-actions">' +
+      '<button type="button" id="btnResetRoleDefaults" class="btn btn-secondary"' + (role.predefined ? '' : ' disabled') + '>' + icon('reset') + 'Reset defaults</button>' +
+      '<button type="button" id="btnSaveRolePermissions" class="btn btn-primary">' + icon('save') + 'Save permissions</button>' +
+      '</div></div></section>'
     ) : '';
     const nameHtml = roleNameMode && !removal ? (
-      '<div class="rounded-xl border bg-slate-50 p-3">' +
-      '<label class="block text-xs text-slate-600">' + (roleNameMode === 'rename' ? 'New display name' : 'Name for the new role') +
-      '<input id="roleNameInput" class="mt-1 w-full rounded-lg border bg-white px-2 py-1.5 text-sm" value="' + htmlEscape(roleNameBuffer) + '"></label>' +
-      '<div class="mt-2 flex gap-2">' +
-      '<button type="button" id="btnApplyRoleName" class="rounded-lg border px-2.5 py-1.5 text-xs">' + (roleNameMode === 'rename' ? 'Save name' : 'Add role') + '</button>' +
-      '<button type="button" id="btnCancelRoleName" class="rounded-lg border px-2.5 py-1.5 text-xs">Cancel</button>' +
+      '<div class="tjc-section">' +
+      '<div class="field"><label class="field-label" for="roleNameInput">' + (roleNameMode === 'rename' ? 'New display name' : 'Name for the new role') + '</label>' +
+      '<input id="roleNameInput" class="input" value="' + htmlEscape(roleNameBuffer) + '"></div>' +
+      '<div class="role-footer-actions role-name-actions">' +
+      '<button type="button" id="btnCancelRoleName" class="btn btn-secondary btn-sm">Cancel</button>' +
+      '<button type="button" id="btnApplyRoleName" class="btn btn-primary btn-sm">' + (roleNameMode === 'rename' ? 'Save name' : 'Add role') + '</button>' +
       '</div></div>'
     ) : '';
     const indexNoticeHtml = roleCatalog.indexInitialized === false ? (
-      '<section class="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3" data-index-notice="1">' +
-      '<p class="text-xs text-slate-700">The enforced permission index is not initialized. Until it is, only administrators can open church records, even though the roles below show permissions. Initializing stores exactly the permissions shown here.</p>' +
-      '<button type="button" id="btnInitPermissionIndex" class="mt-2 rounded-lg border bg-white px-2 py-1 text-xs">Initialize permission index</button></section>'
+      '<section class="alert alert-spaced" data-index-notice="1">' + icon('alert') +
+      '<div><p>The enforced permission index is not initialized. Until it is, only administrators can open church records, even though the roles below show permissions. Initializing stores exactly the permissions shown here.</p>' +
+      '<button type="button" id="btnInitPermissionIndex" class="btn btn-secondary btn-sm alert-action">Initialize permission index</button></div></section>'
     ) : '';
-    host.innerHTML = '<div class="flex flex-wrap items-baseline justify-between gap-2">' +
-      '<h3 class="font-semibold">Roles &amp; Permissions</h3>' +
-      '<p class="text-xs text-slate-500">Names can change. The role id stays the same. Multiple roles combine.</p></div>' +
-      '<div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-slate-50 px-3 py-2">' +
-      '<div class="text-sm font-medium">Administrator <span class="text-xs font-normal text-slate-500">protected</span></div>' +
-      '<p class="text-xs text-slate-600">Full access. The last administrator cannot be removed or disabled.</p></div>' +
+    host.innerHTML = '<div class="role-head">' +
+      '<h3>Roles &amp; Permissions</h3>' +
+      '<p class="tjc-subtle">Names can change. The role id stays the same. Multiple roles combine.</p></div>' +
+      '<div class="role-protected">' + icon('lock') + '<strong>Administrator</strong>' +
+      '<span class="badge" data-tone="primary">Protected</span>' +
+      '<span>Full access. The last administrator cannot be removed or disabled.</span></div>' +
       indexNoticeHtml +
-      '<label for="roleSelect" class="role-select-label mt-3 block text-sm font-medium text-slate-800">Select role to manage</label>' +
-      '<div class="role-toolbar mt-1">' +
-      '<select id="roleSelect" class="role-select">' + roles.map((item) =>
+      '<div class="field role-picker">' +
+      '<label for="roleSelect" class="field-label role-select-label">Select role to manage</label>' +
+      '<div class="role-toolbar">' +
+      '<select id="roleSelect" class="select role-select">' + roles.map((item) =>
         '<option value="' + item.id + '"' + (item.id === selectedRoleId ? ' selected' : '') + '>' + htmlEscape(item.name) + '</option>'
       ).join('') + '</select>' +
-      '<button type="button" id="btnCreateRole" class="rounded-lg border px-2.5 py-1.5 text-xs">Create</button>' +
-      '<button type="button" id="btnDuplicateRole" class="rounded-lg border px-2.5 py-1.5 text-xs">Duplicate</button>' +
-      '<button type="button" id="btnRenameRole" class="rounded-lg border px-2.5 py-1.5 text-xs">Rename</button>' +
-      '<button type="button" id="btnRemoveRole" class="role-remove-btn rounded-lg border border-red-300 bg-white px-2.5 py-1.5 text-xs text-red-700 hover:bg-red-50">Remove</button></div>' +
-      (nameHtml ? '<div class="mt-3">' + nameHtml + '</div>' : '') +
-      (editorHtml ? '<div class="mt-3">' + editorHtml + '</div>' : '') +
-      (removalHtml ? '<div class="mt-3">' + removalHtml + '</div>' : '');
+      '<button type="button" id="btnCreateRole" class="btn btn-secondary btn-sm">' + icon('plus') + 'Create</button>' +
+      '<button type="button" id="btnDuplicateRole" class="btn btn-secondary btn-sm">' + icon('copy') + 'Duplicate</button>' +
+      '<button type="button" id="btnRenameRole" class="btn btn-secondary btn-sm">' + icon('pencil') + 'Rename</button>' +
+      '<button type="button" id="btnRemoveRole" class="role-remove-btn btn btn-danger btn-sm">' + icon('trash') + 'Remove</button></div></div>' +
+      nameHtml +
+      editorHtml +
+      removalHtml;
     host.querySelector('#btnInitPermissionIndex')?.addEventListener('click', () => {
       saveRoleCatalog(roleCatalog, { action: 'roles.index.init' });
     });

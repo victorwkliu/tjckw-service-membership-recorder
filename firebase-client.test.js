@@ -562,12 +562,15 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-04.9'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-04.9'"));
-  assert.ok(html.includes('#rolesPermissionsPanel #roleSelect{'));
-  assert.ok(/#roleSelect\{[^}]*appearance:none[^}]*border:1px solid[^}]*background-image:url/.test(html));
-  assert.ok(html.includes('width:20rem;min-width:18.75rem'));
-  assert.ok(html.includes('#rolesPermissionsPanel .role-grid'));
+  assert.ok(html.includes('Build 2026-12-04.10'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-04.10'"));
+  // Shared design-system rules (v2-design.css) replace the per-panel styling.
+  const designCss = fs.readFileSync(path.join(__dirname, 'v2-design.css'), 'utf8');
+  assert.ok(html.includes('href="v2-design.css'));
+  assert.ok(/\.select\s*\{[^}]*appearance:\s*none[^}]*background-image:\s*url/.test(designCss));
+  assert.ok(/\.role-grid\s*\{[^}]*display:\s*grid/.test(designCss));
+  assert.ok(/\.segmented\s*>\s*button/.test(designCss));
+  assert.strictEqual(html.includes('#rolesPermissionsPanel #roleSelect'), false);
   await attendanceBrowserTest();
   await concurrentEditBrowserTest();
   await repeatedConflictBrowserTest();
@@ -1389,8 +1392,15 @@ async function roleVisibilityBrowserTest() {
   assert.ok(rolesPanel.innerHTML.includes('Church Board Member'));
   assert.ok(rolesPanel.innerHTML.includes('Service &amp; Attendance Recorder'));
   assert.ok(rolesPanel.innerHTML.includes('>Create<'));
-  assert.ok(rolesPanel.innerHTML.includes('protected'));
+  assert.ok(/protected/i.test(rolesPanel.innerHTML));
   assert.strictEqual(rolesPanel.querySelectorAll('[data-role-editor]').length, 1);
+  const headerEl = (id) => admin.context.document.getElementById(id);
+  assert.ok(headerEl('cloudAvatar').textContent.length >= 1 && headerEl('cloudAvatar').textContent !== '?');
+  assert.ok(/Administrator/.test(headerEl('cloudRoleLine').innerHTML));
+  assert.ok(/class="badge"/.test(headerEl('cloudRoleLine').innerHTML));
+  assert.strictEqual(headerEl('cloudConnBadge').dataset.tone, 'success');
+  assert.strictEqual(headerEl('cloudConnLine').textContent, 'Connected');
+  assert.strictEqual(headerEl('cloudSaveBadge').dataset.tone, 'success');
   console.log('ok - recorder roles combine and administrators keep assigned controls');
 
   const pending = await bootRole(roleProfile('pending', []));
@@ -1519,7 +1529,7 @@ async function roleEditorUiTest() {
   assert.ok(panel().querySelector('#btnResetRoleDefaults'));
   assert.ok(panel().querySelector('#btnSaveRolePermissions'));
   assert.ok(panel().innerHTML.includes('Imports and exports'));
-  assert.ok(panel().innerHTML.includes('protected'));
+  assert.ok(/protected/i.test(panel().innerHTML));
   assert.strictEqual(panel().innerHTML.includes('>Save role<'), false);
   const label = panel().querySelector('label[for="roleSelect"]');
   assert.ok(label && label.textContent.includes('Select role to manage'));
