@@ -464,7 +464,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.8</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.9</div>
         </div>
       </div>
       <div class="app-header-actions">
@@ -1918,7 +1918,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-04.8';
+    const APP_BUILD = '2026-12-04.9';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -1989,11 +1989,21 @@
     }
 
     const recentExportNames = [];
+    // In the shared database, only an administrator takes a complete backup.
+    // Any other role with the export action gets a restricted export of just
+    // the records it can read. The file name and the file's meta.export block
+    // both say so, and import refuses it.
+    function exportIsRestricted(){
+      return !!(window.ChurchCloud && ChurchCloud.isOfficialMode && ChurchCloud.isOfficialMode()
+        && ChurchCloud.exportScope && ChurchCloud.exportScope() !== 'complete');
+    }
     function backupExportFilename(){
-      return uniqueFilename(`church-recorder-backup-${torontoStamp()}.json`, recentExportNames);
+      const stem = exportIsRestricted() ? 'church-recorder-restricted-export' : 'church-recorder-backup';
+      return uniqueFilename(`${stem}-${torontoStamp()}.json`, recentExportNames);
     }
     function unsavedExportFilename(){
-      return uniqueFilename(`church-recorder-unsaved-${torontoStamp()}.json`, recentExportNames);
+      const stem = exportIsRestricted() ? 'church-recorder-restricted-export-unsaved' : 'church-recorder-unsaved';
+      return uniqueFilename(`${stem}-${torontoStamp()}.json`, recentExportNames);
     }
 
     function uniqueFilename(baseName, existingNames = []){
@@ -6782,7 +6792,10 @@
         saveState();
         _suppressDirtyFlag = false;
 
-        const json = JSON.stringify(state, null, 2);
+        const labelled = (window.ChurchCloud && ChurchCloud.isOfficialMode && ChurchCloud.isOfficialMode() && ChurchCloud.stampExport)
+          ? ChurchCloud.stampExport(state, APP_BUILD)
+          : state;
+        const json = JSON.stringify(labelled, null, 2);
         const blob = new Blob([json], { type: 'application/json' });
 
         // Legacy (old Edge/IE)

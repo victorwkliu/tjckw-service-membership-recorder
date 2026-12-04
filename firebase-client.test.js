@@ -386,11 +386,13 @@ function installClient(options) {
     };
   }
   authApi.GoogleAuthProvider = function GoogleAuthProvider() {};
+  function firestoreApi() { return db; }
+  firestoreApi.FieldValue = { serverTimestamp() { return { __serverTimestamp: true }; } };
   const firebase = {
     apps: [{}],
     initializeApp() {},
     auth: authApi,
-    firestore() { return db; }
+    firestore: firestoreApi
   };
   const context = {
     console,
@@ -560,7 +562,8 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-04.8'));
+  assert.ok(html.includes('Build 2026-12-04.9'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-04.9'"));
   assert.ok(html.includes('#rolesPermissionsPanel #roleSelect{'));
   assert.ok(/#roleSelect\{[^}]*appearance:none[^}]*border:1px solid[^}]*background-image:url/.test(html));
   assert.ok(html.includes('width:20rem;min-width:18.75rem'));
@@ -572,6 +575,10 @@ async function main() {
   await roleVisibilityBrowserTest();
   await roleEditorUiTest();
   await recorderSaveSecurityTest();
+  await adminRegistryBrowserTest();
+  await permissionIndexBrowserTest();
+  await exportScopeBrowserTest();
+  await membersFamiliesBrowserTest();
 }
 
 async function attendanceBrowserTest() {
@@ -1318,7 +1325,7 @@ async function roleVisibilityBrowserTest() {
   const youth = ChurchModel.configureRole(ChurchModel.defaultRoleCatalog(), 'viewer', {
     members: 'edit', families: 'view', services: 'view', attendance: 'view', reports: 'view'
   }, { memberImport: true, memberExport: true });
-  viewer.emitDoc('roleCatalog', youth.catalog);
+  viewer.emitDoc('roleCatalog', Object.assign(ChurchModel.serializeRoleCatalog(youth.catalog), { revision: 2 }));
   await flush();
   viewer.context.ChurchCloud.applyRoleGuards();
   assert.strictEqual(viewer.context.ChurchCloud.uiAccess().editMembers, true);
@@ -1564,8 +1571,15 @@ async function roleEditorUiTest() {
   panel().querySelector('[data-action="memberExport"]').click();
   panel().querySelector('#btnSaveRolePermissions').click();
   await flush();
+  // The stored document keeps permissions only in the enforced index. The
+  // role records carry names and actions. Every screen derives permissions
+  // from the index, so what is shown is what rules enforce.
+  const shownCatalog = () => ChurchModel.normalizeRoleCatalog(store.get('roleCatalog/app'));
   let catalog = store.get('roleCatalog/app');
-  assert.strictEqual(catalog.roles.attendanceRecorder.permissions.members, 'edit');
+  assert.strictEqual(catalog.roles.attendanceRecorder.permissions, undefined);
+  assert.strictEqual(catalog.administratorUids, undefined);
+  assert.ok(catalog.index.membersEdit.includes('attendanceRecorder'));
+  assert.strictEqual(shownCatalog().roles.attendanceRecorder.permissions.members, 'edit');
   assert.strictEqual(catalog.roles.attendanceRecorder.actions.memberExport, true);
   assert.strictEqual(catalog.roles.attendanceRecorder.id, 'attendanceRecorder');
   assert.strictEqual(panel().querySelector('[data-role-dirty="1"]'), null);
@@ -1573,7 +1587,9 @@ async function roleEditorUiTest() {
   panel().querySelector('#btnResetRoleDefaults').click();
   await flush();
   catalog = store.get('roleCatalog/app');
-  assert.strictEqual(catalog.roles.attendanceRecorder.permissions.members, 'view');
+  assert.ok(!catalog.index.membersEdit.includes('attendanceRecorder'));
+  assert.ok(catalog.index.membersView.includes('attendanceRecorder'));
+  assert.strictEqual(shownCatalog().roles.attendanceRecorder.permissions.members, 'view');
   assert.strictEqual(catalog.roles.attendanceRecorder.actions.memberExport, false);
 
   panel().querySelector('#btnRenameRole').click();
@@ -1591,7 +1607,8 @@ async function roleEditorUiTest() {
   assert.ok(copy);
   assert.notStrictEqual(copy.id, 'attendanceRecorder');
   assert.strictEqual(copy.predefined, false);
-  assert.strictEqual(copy.permissions.attendance, 'edit');
+  assert.ok(catalog.index.attendanceEdit.includes(copy.id));
+  assert.strictEqual(shownCatalog().roles[copy.id].permissions.attendance, 'edit');
   assert.strictEqual(panel().querySelector('[data-role-editor]').getAttribute('data-role-editor'), copy.id);
   assert.strictEqual(panel().querySelector('#btnResetRoleDefaults').disabled, true);
 
@@ -1602,8 +1619,9 @@ async function roleEditorUiTest() {
   catalog = store.get('roleCatalog/app');
   const youth = Object.values(catalog.roles).find((role) => role.name === 'Youth Team');
   assert.ok(youth);
-  assert.strictEqual(youth.permissions.members, 'none');
-  assert.strictEqual(youth.permissions.services, 'none');
+  assert.strictEqual(shownCatalog().roles[youth.id].permissions.members, 'none');
+  assert.strictEqual(shownCatalog().roles[youth.id].permissions.services, 'none');
+  assert.ok(Object.entries(catalog.index).every(([, ids]) => !ids.includes(youth.id)));
   assert.strictEqual(youth.actions.memberImport, false);
   assert.strictEqual(youth.predefined, false);
   assert.strictEqual(panel().querySelectorAll('[data-role-editor]').length, 1);
@@ -1648,8 +1666,20 @@ async function roleEditorUiTest() {
   assert.deepStrictEqual(store.get('users/pat').roles, []);
   assert.ok(admin.toasts.some((message) => /grants revoked/.test(message)));
 
-  const audits = admin.createdProfiles().filter((item) => String(item.path).startsWith('auditLogs/'));
+  const audits = [...store.entries()]
+    .filter(([key]) => key.startsWith('auditLogs/'))
+    .map(([key, data]) => ({ path: key, data }));
   const actions = audits.map((item) => item.data.action);
+  // Each catalog write carries an audit entry named by the catalog revision,
+  // the id rules require, and a server-stamped time.
+  const catalogAudits = audits.filter((item) => item.data.action.startsWith('roles.'));
+  assert.ok(catalogAudits.length >= 6);
+  for (const item of catalogAudits) {
+    assert.strictEqual(item.path, 'auditLogs/' + item.data.id);
+    assert.ok(/^roles_r\d+$/.test(item.data.id));
+    assert.ok(item.data.serverAt);
+    assert.strictEqual(item.data.actorUid, 'user-1');
+  }
   assert.ok(actions.includes('roles.configure'));
   assert.ok(actions.includes('roles.reset'));
   assert.ok(actions.includes('roles.rename'));
@@ -1685,6 +1715,194 @@ async function recorderSaveSecurityTest() {
   assert.ok(!recorder.txReads().some((docPath) => docPath.startsWith('auditLogs/')));
   assert.ok([...store.keys()].some((key) => key.startsWith('auditLogs/')));
   console.log('ok - a membership recorder save skips voting placeholders and never reads the audit log');
+}
+
+function userRow(id, name, status, roles) {
+  return { id, email: id + '@example.test', displayName: name, status, roles, revision: 1 };
+}
+
+function auditsIn(store) {
+  return [...store.entries()].filter(([key]) => key.startsWith('auditLogs/')).map(([key, data]) => ({ key, data }));
+}
+
+const same = (actual, expected) => assert.deepStrictEqual(JSON.parse(JSON.stringify(actual)), expected);
+
+async function adminRegistryBrowserTest() {
+  const store = new Map();
+  const admin = await bootRole(roleProfile('approved', ['administrator']), { store });
+  const list = admin.elements.get('cloudUsersList');
+  list.id = 'cloudUsersList';
+  admin.emit('users', [
+    userRow('user-1', 'Ann', 'approved', ['administrator']),
+    userRow('bob', 'Bob', 'approved', ['administrator']),
+    userRow('cy', 'Cy', 'approved', ['viewer'])
+  ]);
+  await flush();
+  assert.ok(list.innerHTML.includes('Set up administrator list'));
+  const bobBox = () => list.querySelector('input[data-uid="bob"][data-role="administrator"]');
+  const cyBox = () => list.querySelector('input[data-uid="cy"][data-role="boardMember"]');
+
+  // Until the list exists, adding or removing an administrator is refused and nothing is written.
+  bobBox().click();
+  list.querySelector('[data-approve="bob"]').click();
+  await flush();
+  same(store.get('users/bob').roles, ['administrator']);
+  assert.ok(admin.toasts.some((message) => /administrator list is not set up/.test(message)));
+  assert.strictEqual(auditsIn(store).filter((item) => item.data.action === 'users.update').length, 0);
+
+  // Changes that do not touch administrators never need the list.
+  cyBox().click();
+  list.querySelector('[data-approve="cy"]').click();
+  await flush();
+  same([...store.get('users/cy').roles].sort(), ['boardMember', 'viewer']);
+  assert.strictEqual(store.get('users/cy').revision, 2);
+  assert.strictEqual(store.get('adminRegistry/app'), undefined);
+  const cyAudit = store.get('auditLogs/user_cy_r2');
+  assert.strictEqual(cyAudit.action, 'users.update');
+  assert.strictEqual(cyAudit.actorUid, 'user-1');
+  assert.strictEqual(cyAudit.details.targetUid, 'cy');
+  same(cyAudit.details.before.roles, ['viewer']);
+  same([...cyAudit.details.after.roles].sort(), ['boardMember', 'viewer']);
+  assert.ok(cyAudit.serverAt && cyAudit.serverAt.__serverTimestamp, 'audit time comes from the server');
+
+  // Setting up the list names the acting administrator, then adds the others one at a time.
+  list.querySelector('#btnSyncAdminRegistry').click();
+  await flush();
+  const registry = store.get('adminRegistry/app');
+  same([...registry.uids].sort(), ['bob', 'user-1']);
+  assert.strictEqual(registry.revision, 2);
+  same(registry.change, { uid: 'bob', op: 'add' });
+  assert.strictEqual(store.get('auditLogs/adminRegistry_r1').action, 'adminRegistry.init');
+  assert.strictEqual(store.get('auditLogs/adminRegistry_r2').action, 'adminRegistry.add');
+  admin.emitDoc('adminRegistry', registry);
+  await flush();
+  assert.strictEqual(list.innerHTML.includes('Set up administrator list'), false);
+  assert.strictEqual(list.innerHTML.includes('Repair administrator list'), false);
+
+  // Removing an administrator changes the account, the list, and two audit entries in one commit.
+  bobBox().click();
+  list.querySelector('[data-approve="bob"]').click();
+  await flush();
+  same(store.get('users/bob').roles, []);
+  same(store.get('adminRegistry/app').uids, ['user-1']);
+  same(store.get('adminRegistry/app').change, { uid: 'bob', op: 'remove' });
+  assert.strictEqual(store.get('adminRegistry/app').revision, 3);
+  assert.strictEqual(store.get('auditLogs/user_bob_r2').details.targetUid, 'bob');
+  assert.strictEqual(store.get('auditLogs/adminRegistry_r3').action, 'adminRegistry.remove');
+  admin.emitDoc('adminRegistry', store.get('adminRegistry/app'));
+  admin.emit('users', [Object.assign(userRow('bob', 'Bob', 'approved', []), { revision: 2 })]);
+  await flush();
+
+  // The remaining administrator cannot remove or disable themselves.
+  const before = store.get('adminRegistry/app').revision;
+  list.querySelector('input[data-uid="user-1"][data-role="administrator"]').click();
+  list.querySelector('[data-approve="user-1"]').click();
+  list.querySelector('[data-disable="user-1"]').click();
+  await flush();
+  assert.ok(admin.toasts.some((message) => /cannot remove your own administrator access/.test(message)));
+  assert.strictEqual(store.get('adminRegistry/app').revision, before);
+  same(store.get('adminRegistry/app').uids, ['user-1']);
+
+  // A list that names an account which is no longer an approved administrator is repaired.
+  store.set('adminRegistry/app', Object.assign({}, store.get('adminRegistry/app'), { uids: ['user-1', 'bob'], revision: 4 }));
+  admin.emitDoc('adminRegistry', store.get('adminRegistry/app'));
+  await flush();
+  assert.ok(list.innerHTML.includes('Repair administrator list'));
+  list.querySelector('#btnSyncAdminRegistry').click();
+  await flush();
+  same(store.get('adminRegistry/app').uids, ['user-1']);
+  same(store.get('adminRegistry/app').change, { uid: 'bob', op: 'remove' });
+  console.log('ok - administrator changes keep the administrator list and write their own audit entries');
+}
+
+async function permissionIndexBrowserTest() {
+  // A catalog written before the index existed grants nothing to non-administrators.
+  const legacy = { roles: ChurchModel.clone(ChurchModel.defaultRoleCatalog().roles), administratorUids: ['old'], revision: 1 };
+  const viewer = await bootRole(roleProfile('approved', ['viewer']));
+  viewer.emitDoc('roleCatalog', legacy);
+  await flush();
+  viewer.context.ChurchCloud.applyRoleGuards();
+  assert.strictEqual(viewer.context.ChurchCloud.uiAccess().viewRecords, false);
+  assert.strictEqual(viewer.elements.get('authGateMessage').textContent, 'This account cannot view church records.');
+  assert.ok(!/permission/i.test(viewer.elements.get('cloudErrorLine').textContent || ''));
+
+  const store = new Map();
+  const admin = await bootRole(roleProfile('approved', ['administrator']), { store });
+  const panel = () => rolesHost(admin);
+  assert.strictEqual(panel().querySelector('#btnInitPermissionIndex'), null);
+  admin.emitDoc('roleCatalog', legacy);
+  await flush();
+  assert.ok(panel().querySelector('[data-index-notice]'));
+  assert.ok(panel().innerHTML.includes('permission index is not initialized'));
+  // The administrator still sees the stored permissions, and initializing writes exactly those.
+  assert.strictEqual(panel().querySelector('[data-area="members"][data-level="view"]').getAttribute('aria-pressed'), 'true');
+  panel().querySelector('#btnInitPermissionIndex').click();
+  await flush();
+  const stored = store.get('roleCatalog/app');
+  assert.deepStrictEqual(stored.index, ChurchModel.permissionIndex(ChurchModel.defaultRoleCatalog()));
+  assert.ok(stored.index.legalRecordsEdit.includes('boardMember'));
+  assert.ok(Object.values(stored.roles).every((role) => role.permissions === undefined));
+  assert.strictEqual(stored.administratorUids, undefined);
+  assert.strictEqual(store.get('auditLogs/roles_r' + stored.revision).action, 'roles.index.init');
+  admin.emitDoc('roleCatalog', stored);
+  await flush();
+  assert.strictEqual(panel().querySelector('[data-index-notice]'), null);
+  console.log('ok - a catalog without a permission index grants nothing until an administrator initializes it');
+}
+
+async function exportScopeBrowserTest() {
+  const exporter = ChurchModel.configureRole(ChurchModel.defaultRoleCatalog(), 'viewer', {
+    members: 'view', services: 'view', reports: 'view'
+  }, { backupExport: true });
+  const viewer = await bootRole(roleProfile('approved', ['viewer']));
+  viewer.emitDoc('roleCatalog', Object.assign(ChurchModel.serializeRoleCatalog(exporter.catalog), { revision: 2 }));
+  await flush();
+  viewer.context.ChurchCloud.applyRoleGuards();
+  const label = (harness, id) => harness.context.document.getElementById(id).textContent;
+  assert.strictEqual(hidden(viewer, 'btnCloudExport'), false);
+  assert.ok(/restricted/i.test(label(viewer, 'btnCloudExport')) && /not a backup/i.test(label(viewer, 'btnCloudExport')));
+  assert.ok(/restricted/i.test(label(viewer, 'btnExportDatedBackup')));
+  assert.strictEqual(viewer.context.ChurchCloud.exportScope(), 'restricted');
+  const labelled = viewer.context.ChurchCloud.stampExport(ChurchModel.emptyShell(), '2026-12-04.9');
+  assert.strictEqual(labelled.meta.export.scope, 'restricted');
+  assert.strictEqual(labelled.meta.export.build, '2026-12-04.9');
+  assert.ok(labelled.meta.export.omittedCollections.includes('memberVoting'));
+  assert.strictEqual(ChurchModel.analyzeImport(labelled).ok, false);
+
+  const admin = await bootRole(roleProfile('approved', ['administrator']));
+  admin.context.ChurchCloud.applyRoleGuards();
+  assert.strictEqual(label(admin, 'btnCloudExport'), 'Download complete backup JSON');
+  assert.strictEqual(label(admin, 'btnExportDatedBackup'), 'Export dated backup');
+  assert.strictEqual(admin.context.ChurchCloud.exportScope(), 'complete');
+  const complete = admin.context.ChurchCloud.stampExport(ChurchModel.emptyShell(), '2026-12-04.9');
+  assert.strictEqual(complete.meta.export.scope, 'complete');
+  assert.deepStrictEqual(complete.meta.export.omittedCollections, []);
+  assert.strictEqual(ChurchModel.analyzeImport(complete).ok, true);
+
+  const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
+  assert.ok(html.includes('church-recorder-restricted-export'));
+  assert.ok(html.includes('ChurchCloud.stampExport(state, APP_BUILD)'));
+  console.log('ok - only administrators take complete backups and other exports are labelled restricted');
+}
+
+async function membersFamiliesBrowserTest() {
+  const viewer = await bootRole(roleProfile('approved', ['viewer']));
+  const count = (harness, name) => harness.listeners.filter((listener) => listener.name === name && !listener.doc).length;
+  assert.ok(count(viewer, 'families') >= 1);
+  const familiesBefore = count(viewer, 'families');
+  const membersBefore = count(viewer, 'members');
+  const membersOnly = ChurchModel.configureRole(ChurchModel.defaultRoleCatalog(), 'viewer', {
+    members: 'view', services: 'view', attendance: 'view', reports: 'view'
+  }, {});
+  viewer.emitDoc('roleCatalog', Object.assign(ChurchModel.serializeRoleCatalog(membersOnly.catalog), { revision: 2 }));
+  await flush();
+  assert.strictEqual(viewer.context.ChurchCloud.uiAccess().viewMembers, true);
+  assert.strictEqual(viewer.context.ChurchCloud.uiAccess().viewFamilies, false);
+  assert.ok(count(viewer, 'members') > membersBefore, 'member listeners restarted');
+  assert.strictEqual(count(viewer, 'families'), familiesBefore, 'no family listener without Families view');
+  assert.strictEqual(count(viewer, 'familyMembers'), familiesBefore, 'no family link listener without Families view');
+  assertNoPermissionError(viewer);
+  console.log('ok - Members view does not open family records');
 }
 
 main().catch((err) => {

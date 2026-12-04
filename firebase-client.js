@@ -71,6 +71,7 @@
   let dataEpoch = 0;
   let roleGuardSwitching = false;
   let roleCatalog = ChurchModel.defaultRoleCatalog();
+  let adminRegistry = null;
   let catalogUnsub = null;
   let roleRemovalId = '';
   let selectedRoleId = '';
@@ -78,6 +79,13 @@
   let roleNameMode = '';
   let initialExpected = 0;
   const initialSeen = new Set();
+
+  // The database stamps audit entries with its own clock. Security rules
+  // require serverAt to equal the commit time, so a client cannot choose it.
+  function serverStamp() {
+    const field = typeof firebase !== 'undefined' && firebase.firestore && firebase.firestore.FieldValue;
+    return field && typeof field.serverTimestamp === 'function' ? field.serverTimestamp() : new Date().toISOString();
+  }
 
   function isOfficialMode() { return official; }
   function isReady() { return ready; }
@@ -291,7 +299,7 @@
       host.innerHTML = '<p class="text-sm text-slate-500">No accounts have signed in yet.</p>';
       return;
     }
-    host.innerHTML = rows.map((row) => {
+    host.innerHTML = adminRegistryNotice() + rows.map((row) => {
       const choices = [{ id: ChurchModel.ADMINISTRATOR_ROLE_ID, name: 'Administrator' }].concat(
         Object.keys(roleCatalog.roles || {}).map((id) => roleCatalog.roles[id])
       );
@@ -309,10 +317,109 @@
     }).join('');
     host.querySelectorAll('[data-approve]').forEach((btn) => btn.addEventListener('click', () => updateManagedUser(btn.getAttribute('data-approve'), 'approved')));
     host.querySelectorAll('[data-disable]').forEach((btn) => btn.addEventListener('click', () => updateManagedUser(btn.getAttribute('data-disable'), 'disabled')));
+    host.querySelector('#btnSyncAdminRegistry')?.addEventListener('click', () => syncAdminRegistry());
+  }
+
+  function registryUids() {
+    return adminRegistry && Array.isArray(adminRegistry.uids) ? adminRegistry.uids.slice() : null;
+  }
+
+  function usersForAdminCheck() {
+    const people = [...cache.users.values()];
+    if (user && !people.some((person) => person.uid === user.uid)) people.push(user);
+    return people;
+  }
+
+  // The administrator list (adminRegistry/app) is what stops two administrators
+  // from removing each other at the same moment. Until it exists and matches
+  // the approved administrators, changes that add or remove one are refused.
+  function adminRegistryNotice() {
+    const listed = registryUids();
+    let message = '';
+    let action = '';
+    if (!listed) {
+      message = 'The administrator list is not set up. Adding or removing an administrator is blocked until it is.';
+      action = 'Set up administrator list';
+    } else {
+      const drift = ChurchModel.adminRegistryDrift(listed, usersForAdminCheck());
+      if (drift.missing.length || drift.extra.length) {
+        message = 'The administrator list does not match the approved administrators.';
+        action = 'Repair administrator list';
+      }
+    }
+    if (!message) return '';
+    return '<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm" data-admin-registry-notice="1">' +
+      '<p class="text-xs text-slate-700">' + htmlEscape(message) + '</p>' +
+      '<button type="button" id="btnSyncAdminRegistry" class="mt-2 rounded-lg border bg-white px-2 py-1 text-xs">' + htmlEscape(action) + '</button></div>';
   }
 
   function selectedRoles(uid) {
     return [...document.querySelectorAll('#cloudUsersList input[data-uid="' + uid + '"]:checked')].map((el) => el.getAttribute('data-role'));
+  }
+
+  function auditDoc(entry) {
+    return Object.assign({}, entry, { serverAt: serverStamp() });
+  }
+
+  /**
+   * One commit changes an account, writes its audit entry, and, when the
+   * change adds or removes an approved administrator, changes the
+   * administrator list by exactly that account. The transaction reads the
+   * list, so a concurrent administrator change makes this retry against the
+   * new list. Rules refuse any commit that skips one of these writes.
+   */
+  async function changeUserAccess(uid, statusValue, roles) {
+    const ref = db.collection('users').doc(uid);
+    const registryRef = db.collection('adminRegistry').doc('app');
+    const actorUid = auth && auth.currentUser ? auth.currentUser.uid : user.uid;
+    return db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      usage.reads += 1;
+      if (!snap.exists) return { skipped: true };
+      const before = ChurchModel.normalizeUser(Object.assign({ uid }, snap.data()));
+      const after = Object.assign({}, before, { status: statusValue, roles: roles.slice() });
+      const adminChange = ChurchModel.isApprovedAdminPerson(before) !== ChurchModel.isApprovedAdminPerson(after);
+      let registryDoc = null;
+      let registryRevision = 0;
+      if (adminChange) {
+        const registrySnap = await tx.get(registryRef);
+        usage.reads += 1;
+        if (!registrySnap.exists || !Array.isArray(registrySnap.data().uids)) {
+          const err = new Error('The administrator list is not set up. Use "Set up administrator list" in Authorized users first.');
+          err.code = 'admin-registry-missing';
+          throw err;
+        }
+        const plan = ChurchModel.planAdminRegistryChange(registrySnap.data().uids, uid, before, after);
+        if (!plan.ok) {
+          const err = new Error(plan.error);
+          err.code = 'admin-registry-refused';
+          throw err;
+        }
+        registryRevision = Number(registrySnap.data().revision || 0) + 1;
+        registryDoc = {
+          uids: plan.uids,
+          change: plan.change,
+          revision: registryRevision,
+          updatedAt: new Date().toISOString(),
+          updatedBy: actorUid
+        };
+      }
+      const now = new Date().toISOString();
+      const revision = Number(snap.data().revision || 0) + 1;
+      tx.update(ref, { status: statusValue, roles: roles.slice(), revision, updatedAt: now, updatedBy: actorUid });
+      usage.writes += 1;
+      const entry = ChurchModel.userAuditEntry(actorUid, uid, before, after, revision, now);
+      tx.set(db.collection('auditLogs').doc(entry.id), auditDoc(entry));
+      usage.writes += 1;
+      if (registryDoc) {
+        tx.set(registryRef, registryDoc);
+        usage.writes += 1;
+        const registryEntry = ChurchModel.registryAuditEntry(actorUid, registryDoc, registryRevision, now);
+        tx.set(db.collection('auditLogs').doc(registryEntry.id), auditDoc(registryEntry));
+        usage.writes += 1;
+      }
+      return { skipped: false, registryChanged: !!registryDoc };
+    });
   }
 
   async function updateManagedUser(uid, statusValue) {
@@ -322,31 +429,70 @@
       hooks.showToast('You cannot remove your own administrator access. Ask another administrator.');
       return;
     }
-    const people = [...cache.users.values()];
-    if (user && !people.some((person) => person.uid === user.uid)) people.push(user);
-    const verdict = ChurchModel.reviewAdminChange(people, uid, statusValue, roles);
+    const verdict = ChurchModel.reviewAdminChange(usersForAdminCheck(), uid, statusValue, roles);
     if (!verdict.ok) {
       hooks.showToast(verdict.error);
       return;
     }
     try {
-      await db.runTransaction(async (tx) => {
-        const ref = db.collection('users').doc(uid);
-        const snap = await tx.get(ref);
-        usage.reads += 1;
-        if (!snap.exists) return;
-        tx.update(ref, {
-          status: statusValue,
-          roles,
-          revision: Number(snap.data().revision || 0) + 1,
-          updatedAt: new Date().toISOString(),
-          updatedBy: auth.currentUser.uid
-        });
-        usage.writes += 1;
-      });
+      await changeUserAccess(uid, statusValue, roles);
       hooks.showToast('User access updated');
     } catch (err) {
       lastError = err.message || 'Could not update that user';
+      if (err && (err.code === 'admin-registry-missing' || err.code === 'admin-registry-refused')) hooks.showToast(err.message);
+      updateHeader();
+    }
+  }
+
+  // Create the administrator list, or bring it back in line with the approved
+  // administrators. Each registry change names one account and is checked by
+  // the rules against that account's own record.
+  async function syncAdminRegistry() {
+    if (!db || !user || !ChurchModel.isAdmin(user)) return;
+    const registryRef = db.collection('adminRegistry').doc('app');
+    const actorUid = auth && auth.currentUser ? auth.currentUser.uid : user.uid;
+    const approvedAdmin = { status: 'approved', roles: [ChurchModel.ADMINISTRATOR_ROLE_ID] };
+    const notAdmin = { status: 'pending', roles: [] };
+    try {
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(registryRef);
+        usage.reads += 1;
+        if (snap.exists && Array.isArray(snap.data().uids)) return;
+        const now = new Date().toISOString();
+        const doc = { uids: [actorUid], revision: 1, updatedAt: now, updatedBy: actorUid };
+        tx.set(registryRef, doc);
+        const entry = ChurchModel.registryAuditEntry(actorUid, doc, 1, now);
+        tx.set(db.collection('auditLogs').doc(entry.id), auditDoc(entry));
+        usage.writes += 2;
+      });
+      for (let guard = 0; guard < ChurchModel.MAX_ADMINISTRATORS * 2; guard += 1) {
+        let more = false;
+        await db.runTransaction(async (tx) => {
+          const snap = await tx.get(registryRef);
+          usage.reads += 1;
+          const uids = snap.data().uids;
+          const drift = ChurchModel.adminRegistryDrift(uids, usersForAdminCheck());
+          const uid = drift.missing[0] || drift.extra[0];
+          more = false;
+          if (!uid) return;
+          const adding = drift.missing.length > 0;
+          const plan = ChurchModel.planAdminRegistryChange(uids, uid, adding ? notAdmin : approvedAdmin, adding ? approvedAdmin : notAdmin);
+          if (!plan.ok) throw new Error(plan.error);
+          const revision = Number(snap.data().revision || 0) + 1;
+          const now = new Date().toISOString();
+          const doc = { uids: plan.uids, change: plan.change, revision, updatedAt: now, updatedBy: actorUid };
+          tx.set(registryRef, doc);
+          const entry = ChurchModel.registryAuditEntry(actorUid, doc, revision, now);
+          tx.set(db.collection('auditLogs').doc(entry.id), auditDoc(entry));
+          usage.writes += 2;
+          more = true;
+        });
+        if (!more) break;
+      }
+      hooks.showToast('Administrator list is up to date');
+    } catch (err) {
+      lastError = err.message || 'Could not update the administrator list';
+      hooks.showToast(err.message || 'Could not update the administrator list');
       updateHeader();
     }
   }
@@ -361,35 +507,36 @@
     return 'Role changes stay in this browser until the reviewed security rules are deployed.';
   }
 
+  // The catalog and its audit entry are one commit. The stored document keeps
+  // only names and actions per role. Permissions are stored once, in the index
+  // that rules enforce, and every screen derives them from that index.
   async function saveRoleCatalog(next, audit, quiet) {
-    const people = [...cache.users.values()];
-    if (user && ChurchModel.isAdmin(user) && !people.some((person) => person.uid === user.uid)) people.push(user);
-    const adminUids = people.filter((person) => person.status === 'approved' && (person.roles || []).includes(ChurchModel.ADMINISTRATOR_ROLE_ID)).map((person) => person.uid);
-    const draft = Object.assign({}, next, { administratorUids: adminUids.length ? adminUids : [user.uid] });
-    const check = ChurchModel.validateRoleCatalog(draft, { forWrite: true });
+    const check = ChurchModel.validateRoleCatalog(next, { forWrite: true });
     if (!check.ok) {
       hooks.showToast(check.errors[0] || 'Those role settings are not valid');
       return false;
     }
     try {
       const ref = db.collection('roleCatalog').doc('app');
-      const snap = await ref.get();
-      usage.reads += 1;
-      const payload = Object.assign({}, check.catalog, {
-        index: ChurchModel.permissionIndex(check.catalog),
-        revision: snap.exists ? Number(snap.data().revision || 0) + 1 : 1,
-        updatedAt: new Date().toISOString(),
-        updatedBy: user.uid
-      });
-      if (snap.exists) await ref.set(payload);
-      else await ref.set(payload);
-      usage.writes += 1;
-      if (audit && db.collection('auditLogs')) {
-        const entry = ChurchModel.roleAuditEntry(user.uid, audit.action, audit, payload.updatedAt);
-        await db.collection('auditLogs').doc('roles_' + Date.now().toString(36)).set(entry);
+      const stored = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        usage.reads += 1;
+        const now = new Date().toISOString();
+        const revision = snap.exists ? Number(snap.data().revision || 0) + 1 : 1;
+        const payload = Object.assign(ChurchModel.serializeRoleCatalog(check.catalog), {
+          revision,
+          updatedAt: now,
+          updatedBy: user.uid
+        });
+        tx.set(ref, payload);
         usage.writes += 1;
-      }
-      roleCatalog = check.catalog;
+        const details = audit || {};
+        const entry = ChurchModel.roleAuditEntry(user.uid, details.action || 'roles.update', details, now, ChurchModel.catalogAuditId(revision));
+        tx.set(db.collection('auditLogs').doc(entry.id), auditDoc(entry));
+        usage.writes += 1;
+        return payload;
+      });
+      roleCatalog = ChurchModel.normalizeRoleCatalog(stored) || check.catalog;
       renderRolesPanel();
       applyRoleGuards();
       if (!quiet) hooks.showToast('Role settings saved');
@@ -407,7 +554,6 @@
       const ref = db.collection('roleCatalog').doc('app');
       const snap = await ref.get();
       usage.reads += 1;
-      if (snap.exists && ChurchModel.normalizeRoleCatalog(snap.data())) return;
       if (snap.exists) return;
       await saveRoleCatalog(ChurchModel.defaultRoleCatalog(), { action: 'roles.seed', details: { source: 'initial' } }, true);
     } catch (err) {
@@ -465,8 +611,8 @@
   };
   const ACTION_LABELS = {
     memberImport: 'Member import',
-    memberExport: 'Member export',
-    backupExport: 'Backup export',
+    memberExport: 'Member export (Excel)',
+    backupExport: 'Restricted JSON export (not a backup)',
     eligibleExport: 'Eligible voter export',
     officialImport: 'Official JSON import'
   };
@@ -580,6 +726,7 @@
         segmentButtons(role.id, area, shown.permissions[area]) + '</div>'
       ).join('') + '</div>' +
       '<div class="mt-3 border-t pt-3"><div class="text-xs font-medium text-slate-700">Imports and exports</div>' +
+      '<p class="mt-1 text-xs text-slate-500" data-export-note="1">Only an Administrator can take a complete backup. A restricted JSON export holds just the records this role can read, is named and marked as restricted, and cannot be imported as official data.</p>' +
       '<div class="mt-2 flex flex-wrap gap-x-4 gap-y-2">' + ChurchModel.ACTION_KEYS.map((key) =>
         '<label class="inline-flex items-center gap-2 text-xs"><input type="checkbox" data-role-action="' + role.id + '" data-action="' + key + '"' + (shown.actions[key] ? ' checked' : '') + '> ' + (ACTION_LABELS[key] || key) + '</label>'
       ).join('') + '</div></div>' +
@@ -597,12 +744,18 @@
       '<button type="button" id="btnCancelRoleName" class="rounded-lg border px-2.5 py-1.5 text-xs">Cancel</button>' +
       '</div></div>'
     ) : '';
+    const indexNoticeHtml = roleCatalog.indexInitialized === false ? (
+      '<section class="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3" data-index-notice="1">' +
+      '<p class="text-xs text-slate-700">The enforced permission index is not initialized. Until it is, only administrators can open church records, even though the roles below show permissions. Initializing stores exactly the permissions shown here.</p>' +
+      '<button type="button" id="btnInitPermissionIndex" class="mt-2 rounded-lg border bg-white px-2 py-1 text-xs">Initialize permission index</button></section>'
+    ) : '';
     host.innerHTML = '<div class="flex flex-wrap items-baseline justify-between gap-2">' +
       '<h3 class="font-semibold">Roles &amp; Permissions</h3>' +
       '<p class="text-xs text-slate-500">Names can change. The role id stays the same. Multiple roles combine.</p></div>' +
       '<div class="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-slate-50 px-3 py-2">' +
       '<div class="text-sm font-medium">Administrator <span class="text-xs font-normal text-slate-500">protected</span></div>' +
       '<p class="text-xs text-slate-600">Full access. The last administrator cannot be removed or disabled.</p></div>' +
+      indexNoticeHtml +
       '<label for="roleSelect" class="role-select-label mt-3 block text-sm font-medium text-slate-800">Select role to manage</label>' +
       '<div class="role-toolbar mt-1">' +
       '<select id="roleSelect" class="role-select">' + roles.map((item) =>
@@ -615,6 +768,9 @@
       (nameHtml ? '<div class="mt-3">' + nameHtml + '</div>' : '') +
       (editorHtml ? '<div class="mt-3">' + editorHtml + '</div>' : '') +
       (removalHtml ? '<div class="mt-3">' + removalHtml + '</div>' : '');
+    host.querySelector('#btnInitPermissionIndex')?.addEventListener('click', () => {
+      saveRoleCatalog(roleCatalog, { action: 'roles.index.init' });
+    });
     host.querySelector('#roleSelect')?.addEventListener('change', () => switchSelectedRole(host.querySelector('#roleSelect').value));
     host.querySelector('#btnCreateRole')?.addEventListener('click', () => beginRoleName('create'));
     host.querySelector('#btnDuplicateRole')?.addEventListener('click', () => duplicateSelectedRole());
@@ -764,7 +920,11 @@
     for (const write of plan.userWrites) {
       const person = cache.users.get(write.uid);
       if (!person) continue;
-      await updateUserRoles(write.uid, person.status, write.roles);
+      try {
+        await updateUserRoles(write.uid, person.status, write.roles);
+      } catch (err) {
+        hooks.showToast(err.message || 'Could not update that account after the role was removed.');
+      }
     }
     roleRemovalId = '';
     renderRolesPanel();
@@ -772,20 +932,7 @@
   }
 
   async function updateUserRoles(uid, statusValue, roles) {
-    const ref = db.collection('users').doc(uid);
-    await db.runTransaction(async (tx) => {
-      const snap = await tx.get(ref);
-      usage.reads += 1;
-      if (!snap.exists) return;
-      tx.update(ref, {
-        status: statusValue,
-        roles,
-        revision: Number(snap.data().revision || 0) + 1,
-        updatedAt: new Date().toISOString(),
-        updatedBy: user.uid
-      });
-      usage.writes += 1;
-    });
+    return changeUserAccess(uid, statusValue, roles);
   }
 
   function serverDocs() {
@@ -943,6 +1090,7 @@
 
   function clearPrivateState() {
     Object.keys(cache).forEach((name) => cache[name].clear());
+    adminRegistry = null;
     revisions = {};
     acked = null;
     pendingVerify = null;
@@ -1004,6 +1152,12 @@
       if (known && ready && !snapshotPaused) applyServerSnapshot();
     }, (err) => reportListenerError(token, epoch, err, 'Could not listen to settings')));
     if (ChurchModel.isAdmin(user)) {
+      unsubs.push(db.collection('adminRegistry').doc('app').onSnapshot((snap) => {
+        if (!listenerIsCurrent(token, epoch)) return;
+        usage.reads += 1;
+        adminRegistry = snap.exists ? snap.data() : null;
+        renderUsers();
+      }, (err) => reportListenerError(token, epoch, err, 'Could not read the administrator list')));
       unsubs.push(db.collection('users').onSnapshot((snap) => {
         if (!listenerIsCurrent(token, epoch)) return;
         usage.reads += snap.docChanges().length;
@@ -1118,7 +1272,7 @@
         if (write.data && write.data.revision) revisions[write.collection + '/' + write.id] = write.data.revision;
       }
       if (auditRef) {
-        tx.set(auditRef, result.audit);
+        tx.set(auditRef, Object.assign({}, result.audit, { serverAt: serverStamp() }));
         usage.writes += 1;
       }
       return result;
@@ -1398,6 +1552,14 @@
     hideControl('btnExportDatedBackup', !access.backupExport);
     hideControl('btnExportUnsavedChanges', !access.backupExport);
     hideControl('btnIpadExportJson', !access.backupExport);
+    // Only administrators take complete backups. Anyone else with the export
+    // action gets a restricted export, and the buttons say so.
+    if (access.backupExport) {
+      setLabel('btnCloudExport', access.completeBackup ? 'Download complete backup JSON' : 'Download restricted export JSON (not a backup)');
+      setLabel('btnExportDatedBackup', access.completeBackup ? 'Export dated backup' : 'Export restricted data (not a backup)');
+      setLabel('btnExportUnsavedChanges', access.completeBackup ? 'Export unsaved changes' : 'Export unsaved changes (restricted)');
+      setLabel('btnIpadExportJson', access.completeBackup ? 'Export JSON' : 'Export restricted JSON (not a backup)');
+    }
     hideControl('cloudImportPanel', !access.showSettings);
     hideControl('cloudUsersPanel', !access.showSettings);
     const settingsTab = document.getElementById('tabSettings');
@@ -1410,6 +1572,11 @@
     }
     if (access.editServices) setFormEnabled('serviceForm', true);
     if (access.editMembers) setFormEnabled('memberForm', true);
+  }
+
+  function setLabel(id, text) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
   }
 
   function setEnabled(id, enabled) {
@@ -1679,6 +1846,11 @@
     isReady,
     getUser,
     uiAccess: () => ChurchModel.uiAccess(user, roleCatalog),
+    // 'complete' for administrators, 'restricted' for everyone else.
+    exportScope: () => (user ? ChurchModel.exportScopeFor(user) : 'restricted'),
+    // Labels an export file with its scope, exporter, build, and omitted data.
+    stampExport: (state, build) => ChurchModel.stampExport(state, ChurchModel.exportDescriptor(user, roleCatalog, build, new Date().toISOString())),
+    syncAdminRegistry,
     getAckedState,
     afterLocalSave,
     beginEditSession,

@@ -822,7 +822,7 @@ run('dynamic roles keep permanent ids and combine grants', () => {
   assert.strictEqual(kept.ok, true);
 
   assert.ok(Model.RULE_GET_DOCUMENTS.length <= 10);
-  assert.deepStrictEqual(Model.RULE_GET_DOCUMENTS, ['users/{uid}', 'roleCatalog/app']);
+  assert.deepStrictEqual(Model.RULE_GET_DOCUMENTS, ['users/{uid}', 'roleCatalog/app', 'adminRegistry/app']);
   const rules = fs.readFileSync(path.join(__dirname, 'firestore.rules'), 'utf8');
   assert.strictEqual(rules.includes('membershipRecorder'), false);
   assert.strictEqual(rules.includes('serviceAttendanceRecorder'), false);
@@ -832,7 +832,8 @@ run('dynamic roles keep permanent ids and combine grants', () => {
   assert.ok(rules.includes('roleCatalog/app'));
   const executable = rules.replace(/\/\/.*$/gm, '');
   const reads = (executable.match(/\b(?:get|exists)\(/g) || []).length;
-  assert.strictEqual(reads, 3);
+  // users/{uid} (get and exists), roleCatalog/app, adminRegistry/app
+  assert.strictEqual(reads, 4);
   const roundTrip = Model.toOfficialJson(Model.emptyShell());
   assert.ok(roundTrip.members && roundTrip.services);
 });
@@ -986,6 +987,188 @@ run('empty cloud startup plans no writes, and a real member edit still does', ()
   assert.strictEqual(editOps[0].collection, 'members');
   assert.strictEqual(editOps[0].id, 'm-new');
   assert.strictEqual(editOps[0].type, 'create');
+});
+
+function approvedPerson(roles, uid) {
+  return Model.normalizeUser({ status: 'approved', roles }, { uid: uid || 'u', email: 'u@example.test' });
+}
+
+run('permissions are stored once, in the index, and every screen derives them from it', () => {
+  let catalog = Model.defaultRoleCatalog();
+  catalog = Model.createCustomRole(catalog, 'Greeters', 'role_greeter').catalog;
+  catalog = Model.configureRole(catalog, 'role_greeter', { services: 'edit', members: 'view' }, { memberExport: true }).catalog;
+  const stored = Object.assign(Model.serializeRoleCatalog(catalog), { revision: 3 });
+  assert.ok(Object.values(stored.roles).every((role) => role.permissions === undefined));
+  assert.strictEqual(stored.administratorUids, undefined);
+  assert.deepStrictEqual(stored.index, Model.permissionIndex(catalog));
+
+  const shown = Model.normalizeRoleCatalog(stored);
+  assert.strictEqual(shown.indexInitialized, true);
+  for (const [id, role] of Object.entries(catalog.roles)) {
+    assert.deepStrictEqual(shown.roles[id].permissions, role.permissions, id);
+    assert.deepStrictEqual(shown.roles[id].actions, role.actions, id);
+  }
+  assert.strictEqual(Model.permissionIndexMatches(shown, stored.index), true);
+
+  // A hand-edited role-level copy cannot change what is shown or enforced.
+  const drifted = Model.clone(stored);
+  drifted.roles.viewer.permissions = { members: 'edit', boardMinutes: 'edit', legalRecords: 'edit' };
+  const drift = Model.permissionDrift(drifted);
+  assert.ok(drift.some((item) => item.roleId === 'viewer' && item.area === 'members' && item.enforced === 'view' && item.stored === 'edit'));
+  const afterDrift = Model.normalizeRoleCatalog(drifted);
+  assert.strictEqual(afterDrift.roles.viewer.permissions.members, 'view');
+  assert.strictEqual(afterDrift.roles.viewer.permissions.legalRecords, 'none');
+  assert.strictEqual(Model.canWrite(approvedPerson(['viewer']), 'members', afterDrift), false);
+  assert.strictEqual(Model.canRead(approvedPerson(['viewer']), 'memberVoting', afterDrift), false);
+
+  // A catalog without an index grants nothing to non-administrators, matching
+  // the rules, but still shows the permissions it holds so they can be saved.
+  const legacy = { roles: Model.clone(Model.defaultRoleCatalog().roles), administratorUids: ['old'], revision: 1 };
+  const legacyShown = Model.normalizeRoleCatalog(legacy);
+  assert.strictEqual(legacyShown.indexInitialized, false);
+  assert.strictEqual(legacyShown.roles.viewer.permissions.members, 'view');
+  assert.strictEqual(legacyShown.administratorUids, undefined);
+  assert.strictEqual(Model.canRead(approvedPerson(['viewer']), 'members', legacyShown), false);
+  assert.strictEqual(Model.canRead(approvedPerson(['administrator']), 'members', legacyShown), true);
+  assert.strictEqual(Model.uiAccess(approvedPerson(['viewer']), legacyShown).viewRecords, false);
+  assert.deepStrictEqual(Model.serializeRoleCatalog(legacyShown).index, Model.permissionIndex(legacyShown));
+  const brokenIndex = Object.assign(Model.clone(stored), { index: { membersView: ['viewer'] } });
+  assert.strictEqual(Model.normalizeRoleCatalog(brokenIndex).indexInitialized, false);
+});
+
+run('administrator changes keep the registry and refuse to empty it', () => {
+  const admin = { status: 'approved', roles: ['administrator'] };
+  const viewer = { status: 'approved', roles: ['viewer'] };
+  const pending = { status: 'pending', roles: [] };
+
+  assert.deepStrictEqual(Model.planAdminRegistryChange(['a', 'b'], 'b', admin, viewer), { ok: true, change: { uid: 'b', op: 'remove' }, uids: ['a'] });
+  assert.deepStrictEqual(Model.planAdminRegistryChange(['a'], 'b', pending, admin), { ok: true, change: { uid: 'b', op: 'add' }, uids: ['a', 'b'] });
+  assert.deepStrictEqual(Model.planAdminRegistryChange(['a'], 'b', viewer, { status: 'approved', roles: ['viewer', 'administrator'] }).change, { uid: 'b', op: 'add' });
+  assert.strictEqual(Model.planAdminRegistryChange(['a'], 'b', viewer, { status: 'approved', roles: ['viewer', 'boardMember'] }).change, null);
+  assert.strictEqual(Model.planAdminRegistryChange(['a', 'b'], 'b', admin, { status: 'disabled', roles: ['administrator'] }).change.op, 'remove');
+  // the last administrator cannot be removed, and a stale list cannot be trusted
+  assert.strictEqual(Model.planAdminRegistryChange(['a'], 'a', admin, viewer).ok, false);
+  assert.strictEqual(Model.planAdminRegistryChange(['a'], 'b', admin, viewer).ok, false);
+  assert.strictEqual(Model.planAdminRegistryChange(['a', 'b'], 'b', pending, admin).ok, false);
+  const crowded = Array.from({ length: Model.MAX_ADMINISTRATORS }, (_, i) => 'u' + i);
+  assert.strictEqual(Model.planAdminRegistryChange(crowded, 'extra', pending, admin).ok, false);
+
+  const users = [
+    { uid: 'a', status: 'approved', roles: ['administrator'] },
+    { uid: 'b', status: 'approved', roles: ['administrator', 'viewer'] },
+    { uid: 'c', status: 'disabled', roles: ['administrator'] },
+    { uid: 'd', status: 'approved', roles: ['viewer'] }
+  ];
+  assert.deepStrictEqual(Model.adminRegistryDrift(['a'], users), { missing: ['b'], extra: [] });
+  assert.deepStrictEqual(Model.adminRegistryDrift(['a', 'b', 'c', 'x'], users), { missing: [], extra: ['c', 'x'] });
+  assert.deepStrictEqual(Model.adminRegistryDrift(['a', 'b'], users), { missing: [], extra: [] });
+  assert.deepStrictEqual(Model.adminRegistryDrift(null, users), { missing: ['a', 'b'], extra: [] });
+
+  const before = { uid: 'b', status: 'approved', roles: ['administrator'] };
+  const after = { uid: 'b', status: 'approved', roles: [] };
+  const entry = Model.userAuditEntry('a', 'b', before, after, 7, '2026-12-04T12:00:00.000Z');
+  assert.strictEqual(entry.id, 'user_b_r7');
+  assert.strictEqual(entry.id, Model.userAuditId('b', 7));
+  assert.strictEqual(entry.action, 'users.update');
+  assert.strictEqual(entry.details.targetUid, 'b');
+  assert.deepStrictEqual(entry.details.before.roles, ['administrator']);
+  assert.deepStrictEqual(entry.details.after.roles, []);
+  assert.strictEqual(Model.catalogAuditId(4), 'roles_r4');
+  const registryEntry = Model.registryAuditEntry('a', { uids: ['a'], change: { uid: 'b', op: 'remove' } }, 5, '2026-12-04T12:00:00.000Z');
+  assert.strictEqual(registryEntry.id, 'adminRegistry_r5');
+  assert.strictEqual(registryEntry.action, 'adminRegistry.remove');
+  assert.strictEqual(Model.registryAuditEntry('a', { uids: ['a'] }, 1, 'now').action, 'adminRegistry.init');
+});
+
+run('members and families are enforced independently', () => {
+  let catalog = Model.defaultRoleCatalog();
+  catalog = Model.createCustomRole(catalog, 'Members only', 'role_members').catalog;
+  catalog = Model.configureRole(catalog, 'role_members', { members: 'edit' }, {}).catalog;
+  catalog = Model.createCustomRole(catalog, 'Families only', 'role_families').catalog;
+  catalog = Model.configureRole(catalog, 'role_families', { families: 'edit' }, {}).catalog;
+  catalog = Model.createCustomRole(catalog, 'Family helper', 'role_helper').catalog;
+  catalog = Model.configureRole(catalog, 'role_helper', { members: 'view', families: 'edit' }, {}).catalog;
+  const membersOnly = approvedPerson(['role_members']);
+  const familiesOnly = approvedPerson(['role_families']);
+  const helper = approvedPerson(['role_helper']);
+  const full = approvedPerson(['membershipRecorder']);
+
+  assert.strictEqual(Model.canRead(membersOnly, 'members', catalog), true);
+  assert.strictEqual(Model.canRead(membersOnly, 'families', catalog), false);
+  assert.strictEqual(Model.canRead(membersOnly, 'familyMembers', catalog), false);
+  assert.strictEqual(Model.canRead(familiesOnly, 'families', catalog), true);
+  assert.strictEqual(Model.canRead(familiesOnly, 'familyMembers', catalog), true);
+  assert.strictEqual(Model.canRead(familiesOnly, 'members', catalog), false);
+  assert.strictEqual(Model.canWrite(membersOnly, 'families', catalog), false);
+  assert.strictEqual(Model.canWrite(familiesOnly, 'members', catalog), false);
+  assert.strictEqual(Model.uiAccess(membersOnly, catalog).viewFamilies, false);
+  assert.strictEqual(Model.uiAccess(familiesOnly, catalog).viewFamilies, true);
+  assert.strictEqual(Model.uiAccess(familiesOnly, catalog).viewMembers, false);
+
+  const op = (type, fields) => ({ type, collection: 'members', id: 'm1', fields });
+  // Member data needs Members edit. The cached family fields need Families edit.
+  assert.strictEqual(Model.deniedOps(membersOnly, [op('patch', { phone: '555' })], catalog).length, 0);
+  assert.strictEqual(Model.deniedOps(membersOnly, [op('patch', { familyId: 'f9', family: 'Nine' })], catalog).length, 1);
+  assert.strictEqual(Model.deniedOps(membersOnly, [op('patch', { phone: '555', family: '' })], catalog).length, 1);
+  assert.strictEqual(Model.deniedOps(membersOnly, [op('create', { firstName: 'A', familyId: '', family: '' })], catalog).length, 0);
+  assert.strictEqual(Model.deniedOps(membersOnly, [op('create', { firstName: 'A', familyId: 'f9' })], catalog).length, 1);
+  assert.strictEqual(Model.deniedOps(helper, [op('patch', { familyId: 'f9', family: 'Nine' })], catalog).length, 0);
+  assert.strictEqual(Model.deniedOps(helper, [op('patch', { phone: '555' })], catalog).length, 1);
+  assert.strictEqual(Model.deniedOps(familiesOnly, [op('patch', { familyId: 'f9', family: 'Nine' })], catalog).length, 0);
+  assert.strictEqual(Model.deniedOps(familiesOnly, [op('patch', { familyId: 'f9', phone: '555' })], catalog).length, 1);
+  assert.strictEqual(Model.deniedOps(full, [op('patch', { phone: '555', familyId: 'f9' })]).length, 0);
+  assert.strictEqual(Model.deniedOps(membersOnly, [{ type: 'create', collection: 'families', id: 'f1', fields: { displayName: 'X' } }], catalog).length, 1);
+  assert.strictEqual(Model.deniedOps(familiesOnly, [{ type: 'create', collection: 'families', id: 'f1', fields: { displayName: 'X' } }], catalog).length, 0);
+  assert.strictEqual(Model.canWriteFields(approvedPerson(['viewer']), 'members', ['familyId']), false);
+});
+
+run('complete backups are administrator-only and restricted exports say what they hold', () => {
+  const admin = approvedPerson(['administrator'], 'a1');
+  const viewer = approvedPerson(['viewer'], 'v1');
+  const exporter = Model.configureRole(Model.defaultRoleCatalog(), 'viewer', { members: 'view', services: 'view' }, { backupExport: true }).catalog;
+
+  assert.strictEqual(Model.exportScopeFor(admin), 'complete');
+  assert.strictEqual(Model.exportScopeFor(viewer), 'restricted');
+  const adminAccess = Model.uiAccess(admin, exporter);
+  assert.strictEqual(adminAccess.completeBackup, true);
+  assert.strictEqual(adminAccess.restrictedExport, false);
+  const viewerAccess = Model.uiAccess(viewer, exporter);
+  assert.strictEqual(viewerAccess.backupExport, true);
+  assert.strictEqual(viewerAccess.completeBackup, false);
+  assert.strictEqual(viewerAccess.restrictedExport, true);
+  const plain = Model.uiAccess(viewer, Model.defaultRoleCatalog());
+  assert.strictEqual(plain.backupExport, false);
+  assert.strictEqual(plain.restrictedExport, false);
+
+  const complete = Model.exportDescriptor(admin, exporter, '2026-12-04.9', '2026-12-04T15:00:00.000Z');
+  assert.strictEqual(complete.scope, 'complete');
+  assert.deepStrictEqual(complete.omittedCollections, []);
+  const restricted = Model.exportDescriptor(viewer, exporter, '2026-12-04.9', '2026-12-04T15:00:00.000Z');
+  assert.strictEqual(restricted.scope, 'restricted');
+  assert.strictEqual(restricted.exportedBy, 'v1');
+  for (const hidden of ['memberVoting', 'families', 'attendance', 'boardMinutes', 'settings']) assert.ok(restricted.omittedCollections.includes(hidden), hidden);
+  assert.ok(!restricted.omittedCollections.includes('members'));
+  assert.ok(/not a backup/i.test(restricted.note));
+
+  assert.ok(/^church-recorder-restricted-export-\d{4}-\d{2}-\d{2}_\d{6}\.json$/.test(Model.restrictedExportFilename(new Date('2026-12-04T15:00:00Z'))));
+  assert.ok(/^church-recorder-backup-/.test(Model.backupFilename(new Date('2026-12-04T15:00:00Z'))));
+
+  const state = sample();
+  const stampedRestricted = Model.stampExport(state, restricted);
+  assert.strictEqual(stampedRestricted.meta.export.scope, 'restricted');
+  assert.strictEqual(state.meta.export, undefined);
+  const refused = Model.analyzeImport(stampedRestricted);
+  assert.strictEqual(refused.ok, false);
+  assert.ok(/restricted export/.test(refused.errors[0]));
+  assert.strictEqual(refused.state, null);
+
+  const stampedComplete = Model.stampExport(state, complete);
+  const accepted = Model.analyzeImport(stampedComplete);
+  assert.strictEqual(accepted.ok, true, accepted.errors.join('\n'));
+  assert.strictEqual(accepted.state.meta.export, undefined);
+  assert.strictEqual(Model.projectState(accepted.state).settings.meta.export, undefined);
+  // an unlabelled file keeps importing exactly as before
+  assert.strictEqual(Model.analyzeImport(sample()).ok, true);
 });
 
 if (failed) {

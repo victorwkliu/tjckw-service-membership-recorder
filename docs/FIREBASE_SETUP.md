@@ -48,13 +48,21 @@ Pause here until the project owner can sign in to the Firebase console.
    The console write bypasses security rules, which is how the first administrator is created. After that, use Settings → Authorized users.
 10. Add other people by having them sign in, then approving them and assigning roles. One person may have several roles.
 
-Roles: `administrator`, `membershipRecorder`, `serviceRecorder`, `attendanceRecorder`, `viewer`.
+Roles: `administrator`, plus the editable roles in Settings → Roles & Permissions (the presets are membership recorder, service recorder, attendance recorder, service and attendance recorder, board member, and viewer). Administrator is built in and cannot be edited or removed.
 
 A pending or disabled account can read only its own user profile. It cannot read members, services, attendance, families, settings, board minutes, or audit logs.
 
+### Administrator list (Build .9)
+
+After the first administrator exists, open Settings → Authorized users and press **Set up administrator list** once. From then on, adding or removing an administrator updates `adminRegistry/app` and writes its audit entries in the same save, and the app can never be left without an approved administrator. See `docs/DATA_MODEL.md`.
+
+For a project that already has data, follow `docs/SECURITY_MIGRATION.md` and `docs/DEV_DEPLOYMENT_CHECKLIST.md`.
+
 ## Backups
 
-Settings → Download backup JSON. The file name is `church-recorder-backup-YYYY-MM-DD_HHmmss.json`, using America/Toronto. Move the download into the church Google Drive folder. Spark does not include a paid managed-backup product; the JSON file is the recovery copy.
+Settings → Download complete backup JSON (administrators only). The file name is `church-recorder-backup-YYYY-MM-DD_HHmmss.json`, using America/Toronto. Move the download into the church Google Drive folder. Spark does not include a paid managed-backup product; the JSON file is the recovery copy.
+
+A non-administrator who has been granted the export action downloads `church-recorder-restricted-export-*.json` instead. It is labelled as a restricted export, is not a backup, and cannot be imported.
 
 ## Free-tier note
 

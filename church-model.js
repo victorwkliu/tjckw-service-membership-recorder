@@ -62,10 +62,13 @@
   const ROLE_CATALOG_DOC = 'app';
   const MAX_ROLES_PER_USER = 8;
   const MAX_CATALOG_ROLES = 12;
+  const MAX_ADMINISTRATORS = 20;
   const PERMISSION_AREAS = ['members', 'families', 'services', 'attendance', 'boardMinutes', 'legalRecords', 'reports'];
   const ACTION_KEYS = ['memberImport', 'memberExport', 'backupExport', 'eligibleExport', 'officialImport'];
   const LEVELS = ['none', 'view', 'edit'];
-  const RULE_GET_DOCUMENTS = ['users/{uid}', 'roleCatalog/app'];
+  // Documents security rules may read. adminRegistry/app is read only when a
+  // change adds or removes an approved administrator.
+  const RULE_GET_DOCUMENTS = ['users/{uid}', 'roleCatalog/app', 'adminRegistry/app'];
 
   function permissionLevels(partial) {
     const levels = {};
@@ -117,7 +120,6 @@
     for (const role of PRESET_ROLES) roles[role.id] = clone(role);
     return {
       roles,
-      administratorUids: Array.isArray(options && options.administratorUids) ? options.administratorUids.slice() : [],
       revision: 1
     };
   }
@@ -150,6 +152,9 @@
   function resolveGrants(user, catalog) {
     const grants = emptyGrants();
     if (!userIsApproved(user) || isAdmin(user)) return grants;
+    // Rules grant nothing from a catalog whose permission index is missing, so
+    // neither does the screen. Administrators initialize the index first.
+    if (catalog && catalog.indexInitialized === false) return grants;
     const source = catalog || defaultRoleCatalog();
     for (const roleId of user.roles) {
       if (roleId === ADMINISTRATOR_ROLE_ID) continue;
@@ -216,12 +221,10 @@
       if (!role || role.id !== id) errors.push('Role id ' + id + ' does not match its record');
       errors.push(...validateRoleRecord(role));
     }
-    const adminUids = catalog.administratorUids || [];
-    if (!Array.isArray(adminUids) || adminUids.some((uid) => typeof uid !== 'string' || !uid)) errors.push('Administrator list is invalid');
-    if (options && options.forWrite && adminUids.length < 1) errors.push('Keep at least one administrator');
+    // The administrator list is not part of the role catalog. It lives in
+    // adminRegistry/app, which security rules tie to every administrator change.
     const normalized = {
       roles: {},
-      administratorUids: adminUids.slice(),
       revision: Number(catalog.revision) || 1
     };
     for (const id of ids) {
@@ -238,13 +241,85 @@
     return { ok: errors.length === 0, errors, catalog: errors.length ? null : normalized };
   }
 
+  // The stored permission index is the one authoritative copy of who may view
+  // or edit each area. Security rules read it, and this function derives every
+  // role's displayed permissions from it, so the screen cannot disagree with
+  // the database. A role-level permissions field in a stored document is
+  // legacy: it is ignored when an index exists and only used to initialize
+  // a catalog that has no index yet.
+  function indexShapeValid(index) {
+    if (!index || typeof index !== 'object' || Array.isArray(index)) return false;
+    const keys = permissionIndexKeys();
+    if (Object.keys(index).length !== keys.length) return false;
+    return keys.every((key) => Array.isArray(index[key]) && index[key].every((id) => typeof id === 'string'));
+  }
+
+  function permissionIndexKeys() {
+    const keys = [];
+    for (const area of PERMISSION_AREAS) keys.push(area + 'View', area + 'Edit');
+    return keys;
+  }
+
+  function permissionsFromIndex(index, roleId) {
+    const levels = {};
+    for (const area of PERMISSION_AREAS) {
+      if (index[area + 'Edit'].includes(roleId)) levels[area] = 'edit';
+      else if (index[area + 'View'].includes(roleId)) levels[area] = 'view';
+      else levels[area] = 'none';
+    }
+    return levels;
+  }
+
+  // Differences between role-level permissions and the stored index. Used by
+  // the migration report and tests. The index is what rules enforce.
+  function permissionDrift(raw) {
+    const drift = [];
+    if (!raw || !indexShapeValid(raw.index)) return drift;
+    for (const [id, role] of Object.entries(raw.roles || {})) {
+      if (!role || !role.permissions) continue;
+      const enforced = permissionsFromIndex(raw.index, id);
+      const shown = permissionLevels(role.permissions);
+      for (const area of PERMISSION_AREAS) {
+        if (enforced[area] !== shown[area]) drift.push({ roleId: id, area, enforced: enforced[area], stored: shown[area] });
+      }
+    }
+    return drift;
+  }
+
   function normalizeRoleCatalog(raw) {
-    const check = validateRoleCatalog(raw);
-    return check.ok ? check.catalog : null;
+    if (!raw || typeof raw !== 'object' || !raw.roles || typeof raw.roles !== 'object' || Array.isArray(raw.roles)) return null;
+    const hasIndex = indexShapeValid(raw.index);
+    let source = raw;
+    if (hasIndex) {
+      source = Object.assign({}, raw, { roles: {} });
+      for (const [id, role] of Object.entries(raw.roles)) {
+        source.roles[id] = Object.assign({}, role, { permissions: permissionsFromIndex(raw.index, id) });
+      }
+    }
+    const check = validateRoleCatalog(source);
+    if (!check.ok) return null;
+    check.catalog.indexInitialized = hasIndex;
+    return check.catalog;
+  }
+
+  // The document written to roleCatalog/app. Role records carry names and
+  // import/export actions. Permissions are stored only in the index.
+  function serializeRoleCatalog(catalog) {
+    const roles = {};
+    for (const [id, role] of Object.entries((catalog && catalog.roles) || {})) {
+      roles[id] = {
+        id,
+        name: String(role.name || '').trim(),
+        predefined: role.predefined === true,
+        preset: typeof role.preset === 'string' ? role.preset : '',
+        actions: permissionActions(role.actions)
+      };
+    }
+    return { roles, index: permissionIndex(catalog) };
   }
 
   // Security rules cannot loop over roles within their expression budget, so
-  // the catalog also stores, per area, the role ids that grant view and edit.
+  // the catalog stores, per area, the role ids that grant view and edit.
   function permissionIndex(catalog) {
     const index = {};
     const roles = Object.values((catalog && catalog.roles) || {}).sort((a, b) => String(a.id).localeCompare(String(b.id)));
@@ -336,6 +411,75 @@
     return { ok: true, administratorUids: approvedAdministrators(nextUsers).map((person) => person.uid) };
   }
 
+  function isApprovedAdminPerson(person) {
+    return !!(person && person.status === 'approved' && Array.isArray(person.roles) && person.roles.includes(ADMINISTRATOR_ROLE_ID));
+  }
+
+  /**
+   * The administrator registry (adminRegistry/app) lists every approved
+   * administrator. Security rules require any change that adds or removes an
+   * approved administrator to change the registry by exactly that account, in
+   * the same commit, and never to empty it. Two administrators who each
+   * remove the other therefore cannot both succeed: the second commit sees a
+   * registry that no longer matches what it read.
+   */
+  function planAdminRegistryChange(registryUids, uid, before, after) {
+    const uids = Array.isArray(registryUids) ? registryUids.slice() : [];
+    const was = isApprovedAdminPerson(before);
+    const will = isApprovedAdminPerson(after);
+    if (was === will) return { ok: true, change: null, uids };
+    if (will) {
+      if (uids.includes(uid)) return { ok: false, error: 'The administrator list already names this account. Repair the administrator list.' };
+      if (uids.length + 1 > MAX_ADMINISTRATORS) return { ok: false, error: 'At most ' + MAX_ADMINISTRATORS + ' administrators are supported.' };
+      return { ok: true, change: { uid, op: 'add' }, uids: uids.concat([uid]) };
+    }
+    if (!uids.includes(uid)) return { ok: false, error: 'The administrator list does not name this account. Repair the administrator list first.' };
+    const next = uids.filter((item) => item !== uid);
+    if (next.length < 1) return { ok: false, error: 'The last administrator cannot be removed or disabled.' };
+    return { ok: true, change: { uid, op: 'remove' }, uids: next };
+  }
+
+  function adminRegistryDrift(registryUids, users) {
+    const listed = new Set(Array.isArray(registryUids) ? registryUids : []);
+    const actual = new Set(approvedAdministrators(users).map((person) => person.uid));
+    return {
+      missing: [...actual].filter((uid) => !listed.has(uid)).sort(),
+      extra: [...listed].filter((uid) => !actual.has(uid)).sort()
+    };
+  }
+
+  function userAuditId(uid, revision) { return 'user_' + uid + '_r' + revision; }
+  function catalogAuditId(revision) { return 'roles_r' + revision; }
+  function registryAuditId(revision) { return 'adminRegistry_r' + revision; }
+
+  function accessSummary(person) {
+    return { status: person && person.status ? person.status : 'pending', roles: person && Array.isArray(person.roles) ? person.roles.slice() : [] };
+  }
+
+  // Every administrator change writes one of these in the same commit. Rules
+  // refuse the change without it, so a change cannot happen unrecorded.
+  function userAuditEntry(actorUid, uid, before, after, revision, now) {
+    return {
+      id: userAuditId(uid, revision),
+      actorUid,
+      action: 'users.update',
+      at: now,
+      area: 'users',
+      details: { targetUid: uid, before: accessSummary(before), after: accessSummary(after) }
+    };
+  }
+
+  function registryAuditEntry(actorUid, registry, revision, now) {
+    return {
+      id: registryAuditId(revision),
+      actorUid,
+      action: registry.change ? 'adminRegistry.' + registry.change.op : 'adminRegistry.init',
+      at: now,
+      area: 'adminRegistry',
+      details: { change: registry.change || null, uids: registry.uids.slice() }
+    };
+  }
+
   function planRoleRemoval(catalog, users, roleId, decisions) {
     const errors = [];
     if (roleId === ADMINISTRATOR_ROLE_ID || !roleById(catalog, roleId)) errors.push('That role cannot be removed');
@@ -384,14 +528,16 @@
     };
   }
 
-  function roleAuditEntry(actorUid, action, details, now) {
-    return {
+  function roleAuditEntry(actorUid, action, details, now, id) {
+    const entry = {
       actorUid,
       action,
       at: now,
       area: 'roles',
       details: details || {}
     };
+    if (id) entry.id = id;
+    return entry;
   }
 
   const META_KEYS = new Set([
@@ -399,7 +545,9 @@
   ]);
 
   const VOLATILE_META = new Set([
-    'dirty', 'lastSavedAt', 'lastOpenedAt', 'openedFileLastModified', 'loadedDataSavedAt'
+    'dirty', 'lastSavedAt', 'lastOpenedAt', 'openedFileLastModified', 'loadedDataSavedAt',
+    // Export labelling is file metadata. It is never stored as a church record.
+    'export'
   ]);
 
   const NESTED_OBJECTS = new Set(['corporateVoting', 'memberColumns', 'voterReportColumns', 'meta']);
@@ -449,8 +597,38 @@
     return s.length > 0 && s.length <= 700 && !s.includes('/') && !s.includes('__proto__');
   }
 
-  function backupFilename(date) {
-    const when = date instanceof Date ? date : new Date();
+  // A complete administrative backup is the only file that may be imported as
+  // official data. A restricted export holds only what the exporting role can
+  // read, is labelled in both its name and its meta.export block, and is
+  // refused by analyzeImport.
+  const EXPORT_COLLECTIONS = ['members', 'memberVoting', 'families', 'familyMembers', 'services', 'attendance', 'boardMinutes', 'settings'];
+
+  function exportScopeFor(user) {
+    return isAdmin(user) ? 'complete' : 'restricted';
+  }
+
+  function exportDescriptor(user, catalog, build, now) {
+    const scope = exportScopeFor(user);
+    const omitted = scope === 'complete' ? [] : EXPORT_COLLECTIONS.filter((name) => !canRead(user, name, catalog));
+    return {
+      scope,
+      exportedAt: now,
+      exportedBy: (user && user.uid) || '',
+      build: build || '',
+      omittedCollections: omitted,
+      note: scope === 'complete'
+        ? 'Complete administrative backup of church records. User accounts, roles, and audit logs are managed separately.'
+        : 'Restricted export. It holds only the records this role may read and is not a backup. It cannot be imported as official data.'
+    };
+  }
+
+  function stampExport(state, descriptor) {
+    const copy = clone(state) || emptyShell();
+    copy.meta = Object.assign({}, copy.meta || {}, { export: descriptor });
+    return copy;
+  }
+
+  function torontoStamp(when) {
     const parts = {};
     for (const p of new Intl.DateTimeFormat('en-CA', {
       timeZone: 'America/Toronto',
@@ -465,7 +643,15 @@
       if (p.type !== 'literal') parts[p.type] = p.value;
     }
     const hour = parts.hour === '24' ? '00' : parts.hour;
-    return 'church-recorder-backup-' + parts.year + '-' + parts.month + '-' + parts.day + '_' + hour + parts.minute + parts.second + '.json';
+    return parts.year + '-' + parts.month + '-' + parts.day + '_' + hour + parts.minute + parts.second;
+  }
+
+  function restrictedExportFilename(date) {
+    return 'church-recorder-restricted-export-' + torontoStamp(date instanceof Date ? date : new Date()) + '.json';
+  }
+
+  function backupFilename(date) {
+    return 'church-recorder-backup-' + torontoStamp(date instanceof Date ? date : new Date()) + '.json';
   }
 
   function emptyShell() {
@@ -1392,9 +1578,9 @@
     if (!userIsApproved(user)) return false;
     if (collection === 'members') return hasLevel(user, catalog, 'members', 'view');
     if (collection === 'memberVoting') return hasLevel(user, catalog, 'legalRecords', 'view');
-    if (collection === 'families' || collection === 'familyMembers') {
-      return hasLevel(user, catalog, 'families', 'view') || hasLevel(user, catalog, 'members', 'view');
-    }
+    // Members and Families are separate permissions. Viewing members does not
+    // open family records, and viewing families does not open member records.
+    if (collection === 'families' || collection === 'familyMembers') return hasLevel(user, catalog, 'families', 'view');
     if (collection === 'services') return hasLevel(user, catalog, 'services', 'view');
     if (collection === 'attendance') return hasLevel(user, catalog, 'attendance', 'view');
     if (collection === 'boardMinutes') return hasLevel(user, catalog, 'boardMinutes', 'view');
@@ -1428,11 +1614,31 @@
     return field === 'corporateVoting' || String(field).startsWith('corporateVoting.');
   }
 
-  function canWriteFields(user, collection, fields, catalog) {
+  // A member document carries two cached family fields. Changing them changes
+  // a family relationship, so they follow the Families permission.
+  const FAMILY_CACHE_FIELDS = ['familyId', 'family'];
+
+  function isFamilyCacheField(field) {
+    return FAMILY_CACHE_FIELDS.includes(field);
+  }
+
+  const SYSTEM_STAMP_FIELDS = ['id', 'revision', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy'];
+
+  /**
+   * Members and Families are enforced independently. Member data needs Members
+   * edit. The two family cache fields on a member need Families edit, and a
+   * Families editor may change those two fields alone without Members edit.
+   * touchedFamily lists the family cache fields the write really changes.
+   */
+  function canWriteFields(user, collection, fields, catalog, touchedFamily) {
     if (collection === 'auditLogs') return canAppendAudit(user);
     const list = fields || [];
     if (collection === 'members') {
       if (list.some((field) => isLegalField(field))) return false;
+      const familyFields = touchedFamily || list.filter((field) => isFamilyCacheField(field));
+      const otherFields = list.filter((field) => !isFamilyCacheField(field) && !SYSTEM_STAMP_FIELDS.includes(field));
+      if (familyFields.length && !hasLevel(user, catalog, 'families', 'edit')) return false;
+      if (!otherFields.length && familyFields.length) return userIsApproved(user);
       return canWrite(user, collection, catalog);
     }
     return canWrite(user, collection, catalog);
@@ -1452,8 +1658,16 @@
     });
   }
 
+  // A new member with blank family fields does not touch any family.
+  function familyFieldsTouched(op) {
+    if (!op || op.collection !== 'members') return [];
+    return Object.entries(op.fields || {})
+      .filter(([field, value]) => isFamilyCacheField(field) && !((op.type === 'create' || op.type === 'upsert') && isBlankValue(value)))
+      .map(([field]) => field);
+  }
+
   function deniedOps(user, ops, catalog) {
-    return (ops || []).filter((op) => !canWriteFields(user, op.collection, Object.keys(op.fields || {}), catalog));
+    return (ops || []).filter((op) => !canWriteFields(user, op.collection, Object.keys(op.fields || {}), catalog, familyFieldsTouched(op)));
   }
 
   function blankUiAccess() {
@@ -1461,6 +1675,7 @@
       viewRecords: false,
       viewServices: false,
       viewMembers: false,
+      viewFamilies: false,
       viewAttendance: false,
       viewReports: false,
       editMembers: false,
@@ -1471,6 +1686,8 @@
       legalRecords: false,
       legalEdit: false,
       backupExport: false,
+      completeBackup: false,
+      restrictedExport: false,
       memberExport: false,
       memberImport: false,
       eligibleExport: false,
@@ -1489,6 +1706,7 @@
     const admin = isAdmin(user);
     const viewServices = hasLevel(user, catalog, 'services', 'view');
     const viewMembers = hasLevel(user, catalog, 'members', 'view');
+    const viewFamilies = hasLevel(user, catalog, 'families', 'view');
     const viewAttendance = hasLevel(user, catalog, 'attendance', 'view');
     const viewReports = hasLevel(user, catalog, 'reports', 'view');
     const editMembers = hasLevel(user, catalog, 'members', 'edit');
@@ -1501,6 +1719,7 @@
       viewRecords: admin || viewServices || viewMembers || viewAttendance || viewReports,
       viewServices,
       viewMembers,
+      viewFamilies,
       viewAttendance,
       viewReports,
       editMembers,
@@ -1510,7 +1729,12 @@
       showSettings: admin,
       legalRecords,
       legalEdit,
+      // Only an administrator may take a complete backup. The grantable
+      // "backup export" action produces a restricted export of the records
+      // that role can read, and the file says so.
       backupExport: hasAction(user, catalog, 'backupExport'),
+      completeBackup: admin,
+      restrictedExport: !admin && hasAction(user, catalog, 'backupExport'),
       memberExport: hasAction(user, catalog, 'memberExport'),
       memberImport: hasAction(user, catalog, 'memberImport'),
       eligibleExport: hasAction(user, catalog, 'eligibleExport'),
@@ -1669,6 +1893,16 @@
   function analyzeImport(json) {
     if (!json || typeof json !== 'object' || Array.isArray(json)) {
       return { ok: false, errors: ['File is not a church recorder JSON object.'], warnings: [], counts: {}, state: null };
+    }
+    const stamp = json.meta && typeof json.meta === 'object' ? json.meta.export : null;
+    if (stamp && stamp.scope !== 'complete') {
+      return {
+        ok: false,
+        errors: ['This file is a restricted export, not a complete backup. It holds only the records one role could read and cannot be imported as official data.'],
+        warnings: [],
+        counts: {},
+        state: null
+      };
     }
     const rawErrors = [];
     for (const label of ['members', 'services', 'families', 'boardMinutes']) {
@@ -1876,8 +2110,15 @@
     PERMISSION_AREAS,
     ACTION_KEYS,
     RULE_GET_DOCUMENTS,
+    MAX_ADMINISTRATORS,
+    EXPORT_COLLECTIONS,
     defaultRoleCatalog,
     normalizeRoleCatalog,
+    serializeRoleCatalog,
+    permissionDrift,
+    permissionsFromIndex,
+    indexShapeValid,
+    permissionIndexKeys,
     validateRoleCatalog,
     resolveGrants,
     createCustomRole,
@@ -1887,6 +2128,20 @@
     resetPredefinedRole,
     planRoleRemoval,
     reviewAdminChange,
+    isApprovedAdminPerson,
+    approvedAdministrators,
+    planAdminRegistryChange,
+    adminRegistryDrift,
+    userAuditId,
+    catalogAuditId,
+    registryAuditId,
+    userAuditEntry,
+    registryAuditEntry,
+    exportScopeFor,
+    exportDescriptor,
+    stampExport,
+    restrictedExportFilename,
+    FAMILY_CACHE_FIELDS,
     usersWithRole,
     roleAuditEntry,
     SPARK_DAILY,
