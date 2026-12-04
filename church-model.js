@@ -760,7 +760,7 @@
     const context = ctx || {};
     const now = context.now || new Date().toISOString();
     const actorUid = context.actorUid || '';
-    const force = !!context.force;
+    const grants = Array.isArray(context.grants) ? context.grants : [];
     const conflicts = [];
     const writes = [];
 
@@ -862,7 +862,15 @@
           const hasOriginal = !!(op.base && Object.prototype.hasOwnProperty.call(op.base, field));
           const original = hasOriginal ? op.base[field] : undefined;
           if (deepEqual(current, proposed)) continue;
-          if (force || !hasOriginal || deepEqual(current, original)) {
+          // A Keep-mine choice authorizes this field only while the database
+          // still holds the value shown in the dialog, and only for that proposal.
+          const granted = grants.some((grant) => grant
+            && grant.collection === op.collection
+            && String(grant.id) === String(op.id)
+            && grant.field === field
+            && deepEqual(grant.observed, current)
+            && deepEqual(grant.proposed, proposed));
+          if (granted || !hasOriginal || deepEqual(current, original)) {
             patch[field] = proposed;
           } else {
             blocked = true;
@@ -879,7 +887,7 @@
         }
       }
 
-      if (blocked && !force) continue;
+      if (blocked) continue;
       if (!Object.keys(patch).length) continue;
 
       const data = nestedWriteFromFlat(patch, server);
@@ -889,7 +897,7 @@
       writes.push({ type: 'update', collection: op.collection, id: op.id, data });
     }
 
-    if (conflicts.length && !force) {
+    if (conflicts.length) {
       return { ok: false, conflicts, writes: [], revisions: {} };
     }
 

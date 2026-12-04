@@ -313,10 +313,11 @@ async function main() {
   assert.ok(html.includes('ChurchModel.applyAttendanceEdit(state, service.id'));
   assert.ok(html.includes("openEditSession('members'"));
   assert.ok(html.includes("openEditSession('services'"));
-  assert.ok(html.includes("pinEditSession('members'"));
-  assert.ok(html.includes("pinEditSession('services'"));
+  assert.ok(html.includes("pinEditSession('members', merged.id, memberEditBaseline)"));
+  assert.ok(html.includes("pinEditSession('services', merged.id, serviceEditBaseline)"));
   await attendanceBrowserTest();
   await concurrentEditBrowserTest();
+  await repeatedConflictBrowserTest();
 }
 
 async function attendanceBrowserTest() {
@@ -416,7 +417,7 @@ async function bootCloud(harness) {
     getState: harness.getState,
     setState: harness.setState,
     freshState: () => ChurchModel.emptyShell(),
-    render() {},
+    render() { harness.renders = (harness.renders || 0) + 1; },
     showToast(message) { harness.toasts.push(message); },
     isAttendanceEditorOpen: () => false,
     exportBackup() {}
@@ -535,6 +536,236 @@ async function concurrentEditBrowserTest() {
   assert.strictEqual(again.get('members/member-a').revision, 3);
   assert.strictEqual(second.getState().members.find((member) => member.id === 'member-a').phone, '519-555-0104');
   console.log('ok - same-field conflict is detected after a snapshot and an explicit choice is saved once');
+}
+
+function putDoc(store, collection, doc) {
+  const data = Object.assign({}, doc);
+  delete data.id;
+  store.set(collection + '/' + doc.id, data);
+}
+
+function liveDoc(store, collection, id) {
+  return Object.assign({ id }, store.get(collection + '/' + id));
+}
+
+function openRecord(harness, collection, id) {
+  const record = ChurchModel.clone(harness.getState()[collection].find((row) => row.id === id));
+  harness.context.ChurchCloud.beginEditSession(collection, id, record);
+  return record;
+}
+
+function submitChange(harness, collection, id, opened, patch) {
+  const bucket = harness.getState()[collection];
+  const submitted = Object.assign(ChurchModel.clone(opened), patch);
+  const index = bucket.findIndex((row) => row.id === id);
+  bucket[index] = ChurchModel.overlayChanges(bucket[index], opened, submitted);
+  harness.context.ChurchCloud.pinEditSession(collection, id, opened);
+  harness.context.ChurchCloud.afterLocalSave();
+}
+
+function recordPhone(harness) {
+  return harness.getState().members.find((member) => member.id === 'member-a').phone;
+}
+
+async function memberConflictCycle(store, chrome, edge, chromePhone, edgePhone, keepMine) {
+  const chromeOpened = openRecord(chrome, 'members', 'member-a');
+  const edgeOpened = openRecord(edge, 'members', 'member-a');
+  assert.strictEqual(chromeOpened.phone, edgeOpened.phone);
+  submitChange(chrome, 'members', 'member-a', chromeOpened, { phone: chromePhone });
+  await flush();
+  assert.strictEqual(store.get('members/member-a').phone, chromePhone, 'first save of ' + chromePhone);
+  edge.emit('members', [liveDoc(store, 'members', 'member-a')]);
+  edge.context.document.getElementById('conflictModal').classList.add('hidden');
+  submitChange(edge, 'members', 'member-a', edgeOpened, { phone: edgePhone });
+  await flush();
+  const modal = edge.elements.get('conflictModal');
+  const body = edge.elements.get('conflictBody').innerHTML;
+  assert.strictEqual(modal.classList.contains('hidden'), false, 'expected a conflict before ' + edgePhone);
+  assert.ok(body.includes(edgeOpened.phone), 'original ' + edgeOpened.phone);
+  assert.ok(body.includes(chromePhone), 'current ' + chromePhone);
+  assert.ok(body.includes(edgePhone), 'proposed ' + edgePhone);
+  assert.strictEqual(store.get('members/member-a').phone, chromePhone);
+  const rendersBefore = edge.renders || 0;
+  if (keepMine) {
+    edge.elements.get('btnConflictKeepMine').click();
+    assert.ok((edge.renders || 0) > rendersBefore, 'Keep mine refreshes the local view immediately');
+    await flush();
+    assert.strictEqual(store.get('members/member-a').phone, edgePhone);
+  } else {
+    edge.elements.get('btnConflictKeepTheirs').click();
+    assert.ok((edge.renders || 0) > rendersBefore, 'Keep the saved value refreshes the local view immediately');
+    assert.strictEqual(recordPhone(edge), chromePhone);
+    await flush();
+    assert.strictEqual(store.get('members/member-a').phone, chromePhone);
+    assert.strictEqual(recordPhone(edge), chromePhone);
+  }
+  const saved = liveDoc(store, 'members', 'member-a');
+  chrome.emit('members', [saved]);
+  edge.emit('members', [saved]);
+  await flush();
+  assert.strictEqual(recordPhone(chrome), saved.phone);
+  assert.strictEqual(recordPhone(edge), saved.phone);
+  assert.strictEqual(modal.classList.contains('hidden'), true);
+}
+
+async function repeatedConflictBrowserTest() {
+  const store = new Map();
+  const original = memberDoc('519-555-0102', 'member-a@example.test', 1);
+  putDoc(store, 'members', original);
+  const chrome = installClient({
+    seed: { members: [original] },
+    store,
+    currentUser: { uid: 'chrome-user' }
+  });
+  const edge = installClient({
+    seed: { members: [original] },
+    store,
+    currentUser: { uid: 'edge-user' }
+  });
+  await bootCloud(chrome);
+  await bootCloud(edge);
+
+  await memberConflictCycle(store, chrome, edge, '519-555-0103', '519-555-0104', true);
+  await memberConflictCycle(store, chrome, edge, '519-555-0105', '519-555-0106', false);
+  await memberConflictCycle(store, chrome, edge, '519-555-0107', '519-555-0108', true);
+  console.log('ok - three conflict cycles alternate choices and both browsers converge');
+
+  const chromeEmail = openRecord(chrome, 'members', 'member-a');
+  const edgeDraft = openRecord(edge, 'members', 'member-a');
+  submitChange(chrome, 'members', 'member-a', chromeEmail, { phone: '519-555-0120' });
+  await flush();
+  edge.emit('members', [liveDoc(store, 'members', 'member-a')]);
+  edge.context.document.getElementById('conflictModal').classList.add('hidden');
+  submitChange(edge, 'members', 'member-a', edgeDraft, {
+    phone: '519-555-0121',
+    email: 'kept@example.test'
+  });
+  await flush();
+  assert.strictEqual(edge.elements.get('conflictModal').classList.contains('hidden'), false);
+  assert.strictEqual(edge.getState().members.find((member) => member.id === 'member-a').email, 'kept@example.test');
+  assert.strictEqual(store.get('members/member-a').phone, '519-555-0120');
+  edge.elements.get('btnConflictKeepTheirs').click();
+  assert.strictEqual(recordPhone(edge), '519-555-0120');
+  assert.strictEqual(edge.getState().members.find((member) => member.id === 'member-a').email, 'kept@example.test');
+  await flush();
+  assert.strictEqual(store.get('members/member-a').phone, '519-555-0120');
+  assert.strictEqual(store.get('members/member-a').email, 'kept@example.test');
+  const merged = liveDoc(store, 'members', 'member-a');
+  chrome.emit('members', [merged]);
+  edge.emit('members', [merged]);
+  await flush();
+  assert.strictEqual(chrome.getState().members.find((member) => member.id === 'member-a').email, 'kept@example.test');
+  assert.strictEqual(recordPhone(chrome), '519-555-0120');
+  console.log('ok - keeping the saved phone still saves the other unsaved field');
+
+  const chromeCity = openRecord(chrome, 'members', 'member-a');
+  const edgeCity = openRecord(edge, 'members', 'member-a');
+  submitChange(chrome, 'members', 'member-a', chromeCity, { email: 'chrome@example.test' });
+  await flush();
+  edge.emit('members', [liveDoc(store, 'members', 'member-a')]);
+  edge.context.document.getElementById('conflictModal').classList.add('hidden');
+  submitChange(edge, 'members', 'member-a', edgeCity, { group: 'Choir' });
+  await flush();
+  assert.strictEqual(edge.elements.get('conflictModal').classList.contains('hidden'), true);
+  assert.strictEqual(store.get('members/member-a').email, 'chrome@example.test');
+  assert.strictEqual(store.get('members/member-a').group, 'Choir');
+  console.log('ok - different-field edits still merge after repeated conflicts');
+
+  const chromeMoved = openRecord(chrome, 'members', 'member-a');
+  const edgeMoved = openRecord(edge, 'members', 'member-a');
+  submitChange(chrome, 'members', 'member-a', chromeMoved, { phone: '519-555-0130' });
+  await flush();
+  edge.emit('members', [liveDoc(store, 'members', 'member-a')]);
+  edge.context.document.getElementById('conflictModal').classList.add('hidden');
+  submitChange(edge, 'members', 'member-a', edgeMoved, { phone: '519-555-0131' });
+  await flush();
+  assert.strictEqual(edge.elements.get('conflictModal').classList.contains('hidden'), false);
+  assert.strictEqual(store.get('members/member-a').phone, '519-555-0130');
+  const chromeLater = openRecord(chrome, 'members', 'member-a');
+  submitChange(chrome, 'members', 'member-a', chromeLater, { phone: '519-555-0132' });
+  await flush();
+  edge.emit('members', [liveDoc(store, 'members', 'member-a')]);
+  edge.elements.get('btnConflictKeepMine').click();
+  await flush();
+  assert.strictEqual(store.get('members/member-a').phone, '519-555-0132');
+  assert.strictEqual(edge.elements.get('conflictModal').classList.contains('hidden'), false);
+  assert.strictEqual(recordPhone(edge), '519-555-0131');
+  edge.context.ChurchCloud.afterLocalSave();
+  await flush();
+  assert.strictEqual(store.get('members/member-a').phone, '519-555-0132');
+  assert.ok(edge.elements.get('conflictBody').innerHTML.includes('519-555-0132'));
+  console.log('ok - an old conflict choice cannot overwrite a newer database value');
+
+  const restored = openRecord(edge, 'members', 'member-a');
+  edge.context.ChurchCloud.endEditSession('members', 'member-a');
+  const chromeAfterDrop = openRecord(chrome, 'members', 'member-a');
+  submitChange(chrome, 'members', 'member-a', chromeAfterDrop, { phone: '519-555-0140' });
+  await flush();
+  edge.emit('members', [liveDoc(store, 'members', 'member-a')]);
+  edge.context.document.getElementById('conflictModal').classList.add('hidden');
+  submitChange(edge, 'members', 'member-a', restored, { phone: '519-555-0141' });
+  await flush();
+  assert.strictEqual(edge.elements.get('conflictModal').classList.contains('hidden'), false);
+  assert.ok(edge.elements.get('conflictBody').innerHTML.includes(restored.phone));
+  assert.strictEqual(store.get('members/member-a').phone, '519-555-0140');
+  console.log('ok - saving restores a missing edit baseline instead of overwriting');
+
+  const service = {
+    id: 'svc-test',
+    date: '2026-12-06',
+    startTime: '10:00',
+    type: 'Sabbath Service',
+    title: 'Faith',
+    revision: 1
+  };
+  const serviceStore = new Map();
+  putDoc(serviceStore, 'services', service);
+  const serviceChrome = installClient({
+    seed: { services: [service] },
+    store: serviceStore,
+    currentUser: { uid: 'chrome-user' }
+  });
+  const serviceEdge = installClient({
+    seed: { services: [service] },
+    store: serviceStore,
+    currentUser: { uid: 'edge-user' }
+  });
+  await bootCloud(serviceChrome);
+  await bootCloud(serviceEdge);
+  async function serviceCycle(chromeTitle, edgeTitle, keepMine) {
+    const chromeOpened = openRecord(serviceChrome, 'services', 'svc-test');
+    const edgeOpened = openRecord(serviceEdge, 'services', 'svc-test');
+    submitChange(serviceChrome, 'services', 'svc-test', chromeOpened, { title: chromeTitle });
+    await flush();
+    serviceEdge.emit('services', [liveDoc(serviceStore, 'services', 'svc-test')]);
+    serviceEdge.context.document.getElementById('conflictModal').classList.add('hidden');
+    const rendersBefore = serviceEdge.renders || 0;
+    submitChange(serviceEdge, 'services', 'svc-test', edgeOpened, { title: edgeTitle });
+    await flush();
+    assert.strictEqual(serviceEdge.elements.get('conflictModal').classList.contains('hidden'), false, edgeTitle);
+    assert.strictEqual(serviceStore.get('services/svc-test').title, chromeTitle);
+    if (keepMine) {
+      serviceEdge.elements.get('btnConflictKeepMine').click();
+      assert.ok((serviceEdge.renders || 0) > rendersBefore);
+      await flush();
+      assert.strictEqual(serviceStore.get('services/svc-test').title, edgeTitle);
+    } else {
+      serviceEdge.elements.get('btnConflictKeepTheirs').click();
+      assert.ok((serviceEdge.renders || 0) > rendersBefore);
+      assert.strictEqual(serviceEdge.getState().services.find((row) => row.id === 'svc-test').title, chromeTitle);
+      await flush();
+      assert.strictEqual(serviceStore.get('services/svc-test').title, chromeTitle);
+    }
+    const saved = liveDoc(serviceStore, 'services', 'svc-test');
+    serviceChrome.emit('services', [saved]);
+    serviceEdge.emit('services', [saved]);
+    await flush();
+    assert.strictEqual(serviceChrome.getState().services.find((row) => row.id === 'svc-test').title, saved.title);
+    assert.strictEqual(serviceEdge.getState().services.find((row) => row.id === 'svc-test').title, saved.title);
+  }
+  await serviceCycle('Hope', 'Peace', false);
+  await serviceCycle('Love', 'Grace', true);
+  console.log('ok - service edits follow the same conflict lifecycle');
 }
 
 main().catch((err) => {

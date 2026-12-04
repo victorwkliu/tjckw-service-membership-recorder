@@ -84,8 +84,8 @@
   function beginEditSession(collection, id, baseline) {
     if (!collection || id == null) return;
     const key = sessionKey(collection, id);
-    const existing = editSessions.get(key);
-    if (existing && existing.pinned) return;
+    // A new form open always starts a new baseline. A pinned session from an
+    // earlier save must not keep authorizing later edits of the same record.
     editSessions.set(key, {
       collection,
       id,
@@ -95,9 +95,25 @@
     });
   }
 
-  function pinEditSession(collection, id) {
-    const session = editSessions.get(sessionKey(collection, id));
+  function pinEditSession(collection, id, baseline) {
+    if (!collection || id == null) return;
+    let session = editSessions.get(sessionKey(collection, id));
+    if (!session && baseline) {
+      beginEditSession(collection, id, baseline);
+      session = editSessions.get(sessionKey(collection, id));
+    }
     if (session) session.pinned = true;
+  }
+
+  function pinnedSessionObjects() {
+    return [...editSessions.values()].filter((session) => session && session.pinned);
+  }
+
+  function releaseSessions(sessions) {
+    const drop = new Set(sessions || []);
+    for (const [key, session] of editSessions) {
+      if (drop.has(session)) editSessions.delete(key);
+    }
   }
 
   function endEditSession(collection, id) {
@@ -105,12 +121,6 @@
     const session = editSessions.get(key);
     if (!session || session.pinned) return;
     editSessions.delete(key);
-  }
-
-  function releasePinnedSessions() {
-    for (const [key, session] of editSessions) {
-      if (session.pinned) editSessions.delete(key);
-    }
   }
 
   function recordRevision(collection, id) {
@@ -499,7 +509,7 @@
       .sort();
   }
 
-  async function commitGroup(ops, force) {
+  async function commitGroup(ops, grants) {
     return db.runTransaction(async (tx) => {
       const serverMap = {};
       const refs = {};
@@ -515,7 +525,7 @@
       const result = ChurchModel.evaluateGroup(serverMap, ops, {
         now: new Date().toISOString(),
         actorUid: auth.currentUser ? auth.currentUser.uid : '',
-        force: !!force
+        grants: Array.isArray(grants) ? grants : []
       });
       if (!result.ok) {
         const err = new Error('Another person saved the same field.');
@@ -565,10 +575,24 @@
     }
     if (modal) {
       modal.classList.remove('hidden');
-      modal.dataset.force = '0';
+      delete modal.dataset.force;
     }
     window.__churchConflicts = conflicts || [];
     updateHeader();
+  }
+
+  function conflictGrants(conflicts) {
+    return (conflicts || []).filter((item) => item && item.field && item.field !== '*').map((item) => ({
+      collection: item.collection,
+      id: item.id,
+      field: item.field,
+      observed: item.current,
+      proposed: item.proposed
+    }));
+  }
+
+  function hideConflictModal() {
+    document.getElementById('conflictModal')?.classList.add('hidden');
   }
 
   function applyConflictCurrent(local, item) {
@@ -605,7 +629,7 @@
     return String(value);
   }
 
-  async function persist(force) {
+  async function persist(grants) {
     if (!official || !ready || !user || !ChurchModel.userIsApproved(user)) return;
     if (!navigator.onLine) {
       online = false;
@@ -614,10 +638,12 @@
       updateHeader();
       return;
     }
-    const local = hooks.getState();
-    const ops = ChurchModel.planWrites(acked || ChurchModel.emptyShell(), local, revisions, editSessionList()).ops;
+    const authorized = Array.isArray(grants) ? grants.slice() : [];
+    const savingState = ChurchModel.clone(hooks.getState());
+    const pinnedAtStart = pinnedSessionObjects();
+    const ops = ChurchModel.planWrites(acked || ChurchModel.emptyShell(), savingState, revisions, editSessionList()).ops;
     if (!ops.length) {
-      releasePinnedSessions();
+      releaseSessions(pinnedAtStart);
       status = 'saved';
       lastError = '';
       toastArmed = false;
@@ -638,10 +664,10 @@
     updateHeader();
     try {
       for (const group of ChurchModel.partitionOps(ops)) {
-        await commitGroup(group, force);
+        await commitGroup(group, authorized);
       }
-      acked = ChurchModel.clone(hooks.getState());
-      releasePinnedSessions();
+      acked = savingState;
+      releaseSessions(pinnedAtStart);
       status = 'saved';
       lastError = '';
       lastSyncAt = new Date().toISOString();
@@ -855,15 +881,31 @@
       sessionStorage.setItem('church.cloud.sandbox', '1');
       location.href = location.pathname + '?sandbox=1';
     });
-    document.getElementById('btnConflictKeepMine')?.addEventListener('click', () => persist(true));
+    document.getElementById('btnConflictKeepMine')?.addEventListener('click', () => {
+      const grants = conflictGrants(window.__churchConflicts);
+      window.__churchConflicts = [];
+      hideConflictModal();
+      renderApp();
+      persist(grants);
+    });
     document.getElementById('btnConflictKeepTheirs')?.addEventListener('click', () => {
+      const items = (window.__churchConflicts || []).slice();
       const local = hooks.getState();
-      for (const item of window.__churchConflicts || []) applyConflictCurrent(local, item);
+      for (const item of items) {
+        applyConflictCurrent(local, item);
+        if (acked) applyConflictCurrent(acked, item);
+      }
       hooks.setState(local);
-      document.getElementById('conflictModal')?.classList.add('hidden');
+      window.__churchConflicts = [];
       conflictOpen = false;
+      hideConflictModal();
+      if (!hasPending()) {
+        status = 'saved';
+        lastError = '';
+      }
+      renderApp();
       hooks.showToast('Kept the saved value for the conflicting field. Your other edits are still here.');
-      persist(false);
+      persist();
     });
     document.getElementById('btnConflictClose')?.addEventListener('click', () => {
       document.getElementById('conflictModal')?.classList.add('hidden');

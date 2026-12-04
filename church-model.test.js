@@ -337,9 +337,59 @@ run('same-field conflict survives a snapshot that arrives before the second save
   assert.strictEqual(conflicted.conflicts[0].current, '519-555-0103');
   assert.strictEqual(conflicted.conflicts[0].proposed, '519-555-0104');
   assert.strictEqual(server['members/m1'].phone, '519-555-0103');
-  const forced = commit(server, ops, Object.assign({ force: true }, ctx('edge')));
+  const grant = {
+    collection: 'members',
+    id: 'm1',
+    field: 'phone',
+    observed: conflicted.conflicts[0].current,
+    proposed: conflicted.conflicts[0].proposed
+  };
+  const forced = commit(server, ops, Object.assign({ grants: [grant] }, ctx('edge')));
   assert.strictEqual(forced.ok, true, JSON.stringify(forced.conflicts));
   assert.strictEqual(server['members/m1'].phone, '519-555-0104');
+  server['members/m1'].phone = '519-555-0105';
+  server['members/m1'].revision += 1;
+  const stale = commit(server, ops, Object.assign({ grants: [grant] }, ctx('edge')));
+  assert.strictEqual(stale.ok, false);
+  assert.strictEqual(stale.conflicts[0].current, '519-555-0105');
+  assert.strictEqual(server['members/m1'].phone, '519-555-0105');
+  const ungranted = commit(server, ops, ctx('edge'));
+  assert.strictEqual(ungranted.ok, false);
+  assert.strictEqual(server['members/m1'].phone, '519-555-0105');
+});
+
+run('a phone grant does not authorize a different field', () => {
+  const server = {
+    'members/m1': {
+      phone: '519-555-0103',
+      email: 'other@example.test',
+      revision: 2,
+      archived: false
+    }
+  };
+  const ops = [{
+    type: 'patch',
+    collection: 'members',
+    id: 'm1',
+    fields: { phone: '519-555-0104', email: 'edge@example.test' },
+    base: { phone: '519-555-0102', email: 'member-a@example.test' },
+    baseRevision: 1
+  }];
+  const result = Model.evaluateGroup(server, ops, Object.assign({
+    grants: [{
+      collection: 'members',
+      id: 'm1',
+      field: 'phone',
+      observed: '519-555-0103',
+      proposed: '519-555-0104'
+    }]
+  }, ctx('edge')));
+  assert.strictEqual(result.ok, false);
+  assert.strictEqual(result.conflicts.length, 1);
+  assert.strictEqual(result.conflicts[0].field, 'email');
+  assert.strictEqual(result.writes.length, 0);
+  assert.strictEqual(server['members/m1'].phone, '519-555-0103');
+  assert.strictEqual(server['members/m1'].email, 'other@example.test');
 });
 
 run('service editors keep the opened baseline when a snapshot arrives first', () => {
