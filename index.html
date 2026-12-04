@@ -464,7 +464,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.7</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.8</div>
         </div>
       </div>
       <div class="app-header-actions">
@@ -1918,7 +1918,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-04.7';
+    const APP_BUILD = '2026-12-04.8';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -3014,6 +3014,11 @@
     function canSeeLegalRecords(){
       if(!window.ChurchCloud || !ChurchCloud.isOfficialMode || !ChurchCloud.isOfficialMode() || !ChurchCloud.uiAccess) return true;
       return !!ChurchCloud.uiAccess().legalRecords;
+    }
+
+    function canEditLegalRecords(){
+      if(!window.ChurchCloud || !ChurchCloud.isOfficialMode || !ChurchCloud.isOfficialMode() || !ChurchCloud.uiAccess) return true;
+      return !!ChurchCloud.uiAccess().legalEdit;
     }
 
     function renderMemberStatuses(){
@@ -5879,9 +5884,10 @@
         province,
         postcode,
         country,
-        address,
-        corporateVoting: readCorporateVotingFromForm()
+        address
       };
+      if(canEditLegalRecords()) record.corporateVoting = readCorporateVotingFromForm();
+      else if(existing && existing.corporateVoting) record.corporateVoting = existing.corporateVoting;
 
       const idx = state.members.findIndex(x => x.id === record.id);
       if(idx >= 0){

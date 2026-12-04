@@ -13,7 +13,7 @@
     appId: 'demo-tjckw-recorder'
   };
 
-  const COLLECTION_NAMES = ['members', 'families', 'familyMembers', 'services', 'boardMinutes'];
+  const COLLECTION_NAMES = ['members', 'memberVoting', 'families', 'familyMembers', 'services', 'boardMinutes'];
 
   const hooks = {
     getState: () => ({}),
@@ -27,6 +27,7 @@
 
   const cache = {
     members: new Map(),
+    memberVoting: new Map(),
     families: new Map(),
     familyMembers: new Map(),
     services: new Map(),
@@ -140,7 +141,7 @@
   function pendingOps() {
     if (!official || !acked) return [];
     try {
-      return ChurchModel.planWrites(acked, hooks.getState(), revisions, editSessionList()).ops;
+      return ChurchModel.dropBlankVotingOps(user, ChurchModel.planWrites(acked, hooks.getState(), revisions, editSessionList()).ops, roleCatalog);
     } catch (err) {
       return [];
     }
@@ -317,6 +318,10 @@
   async function updateManagedUser(uid, statusValue) {
     if (!db || !ChurchModel.isAdmin(user)) return;
     const roles = selectedRoles(uid);
+    if (user && uid === user.uid && (statusValue !== 'approved' || !roles.includes(ChurchModel.ADMINISTRATOR_ROLE_ID))) {
+      hooks.showToast('You cannot remove your own administrator access. Ask another administrator.');
+      return;
+    }
     const people = [...cache.users.values()];
     if (user && !people.some((person) => person.uid === user.uid)) people.push(user);
     const verdict = ChurchModel.reviewAdminChange(people, uid, statusValue, roles);
@@ -371,6 +376,7 @@
       const snap = await ref.get();
       usage.reads += 1;
       const payload = Object.assign({}, check.catalog, {
+        index: ChurchModel.permissionIndex(check.catalog),
         revision: snap.exists ? Number(snap.data().revision || 0) + 1 : 1,
         updatedAt: new Date().toISOString(),
         updatedBy: user.uid
@@ -1100,14 +1106,9 @@
         err.conflicts = result.conflicts;
         throw err;
       }
-      let auditRef = null;
-      let auditExists = false;
-      if (result.audit && result.writes.length && ChurchModel.canAppendAudit(user)) {
-        auditRef = db.collection('auditLogs').doc(result.audit.id);
-        const auditSnap = await tx.get(auditRef);
-        usage.reads += 1;
-        auditExists = auditSnap.exists;
-      }
+      const auditRef = result.audit && result.writes.length && ChurchModel.canAppendAudit(user)
+        ? db.collection('auditLogs').doc(result.audit.id)
+        : null;
       for (const write of result.writes) {
         const ref = refs[write.collection + '/' + write.id] || db.collection(write.collection).doc(String(write.id));
         if (write.type === 'set') tx.set(ref, write.data);
@@ -1116,7 +1117,7 @@
         usage.writes += 1;
         if (write.data && write.data.revision) revisions[write.collection + '/' + write.id] = write.data.revision;
       }
-      if (auditRef && !auditExists) {
+      if (auditRef) {
         tx.set(auditRef, result.audit);
         usage.writes += 1;
       }
@@ -1174,7 +1175,7 @@
         record[parent] = { ...(record[parent] || {}), [child]: item.current };
       }
     };
-    if (item.collection === 'members') write((local.members || []).find((row) => row.id === item.id));
+    if (item.collection === 'members' || item.collection === 'memberVoting') write((local.members || []).find((row) => row.id === item.id));
     else if (item.collection === 'services') write((local.services || []).find((row) => row.id === item.id));
     else if (item.collection === 'families') write((local.families || []).find((row) => row.id === item.id));
     else if (item.collection === 'boardMinutes') write((local.boardMinutes || []).find((row) => row.id === item.id));
@@ -1208,7 +1209,9 @@
     const authorized = Array.isArray(grants) ? grants.slice() : [];
     const savingState = ChurchModel.clone(hooks.getState());
     const pinnedAtStart = pinnedSessionObjects();
-    const ops = ChurchModel.planWrites(acked || ChurchModel.emptyShell(), savingState, revisions, editSessionList()).ops;
+    const ops = ChurchModel.dropBlankVotingOps(user,
+      ChurchModel.planWrites(acked || ChurchModel.emptyShell(), savingState, revisions, editSessionList()).ops,
+      roleCatalog);
     if (!ops.length) {
       releaseSessions(pinnedAtStart);
       status = 'saved';
@@ -1218,7 +1221,7 @@
       updateHeader();
       return;
     }
-    const denied = ChurchModel.deniedOps(user, ops);
+    const denied = ChurchModel.deniedOps(user, ops, roleCatalog);
     if (denied.length) {
       hooks.setState(ChurchModel.clone(acked || hooks.freshState()));
       hooks.showToast('Your role cannot save that change. The edit was not kept.');
@@ -1444,8 +1447,8 @@
   }
 
   async function commitImport(dryRun) {
-    if (!ChurchModel.canWrite(user, 'migration')) {
-      hooks.showToast('Only an administrator can import official JSON.');
+    if (!ChurchModel.canWrite(user, 'migration', roleCatalog)) {
+      hooks.showToast('Your role cannot import official JSON.');
       return;
     }
     const json = window.__churchImportJson;
@@ -1460,6 +1463,10 @@
       return;
     }
     const plan = ChurchModel.planImport(acked || hooks.freshState(), report.state, revisions);
+    if (ChurchModel.deniedOps(user, plan.ops, roleCatalog).length) {
+      hooks.showToast('Your role cannot write every record in this file. Nothing was imported.');
+      return;
+    }
     snapshotPaused = true;
     try {
       for (const group of ChurchModel.partitionOps(plan.ops)) {

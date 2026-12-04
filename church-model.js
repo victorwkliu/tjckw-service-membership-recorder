@@ -18,6 +18,7 @@
 
   const COLLECTIONS = {
     members: 'members',
+    memberVoting: 'memberVoting',
     families: 'families',
     familyMembers: 'familyMembers',
     services: 'services',
@@ -242,6 +243,22 @@
     return check.ok ? check.catalog : null;
   }
 
+  // Security rules cannot loop over roles within their expression budget, so
+  // the catalog also stores, per area, the role ids that grant view and edit.
+  function permissionIndex(catalog) {
+    const index = {};
+    const roles = Object.values((catalog && catalog.roles) || {}).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+    for (const area of PERMISSION_AREAS) {
+      index[area + 'View'] = roles.filter((role) => levelRank(role.permissions && role.permissions[area]) >= levelRank('view')).map((role) => role.id);
+      index[area + 'Edit'] = roles.filter((role) => levelRank(role.permissions && role.permissions[area]) >= levelRank('edit')).map((role) => role.id);
+    }
+    return index;
+  }
+
+  function permissionIndexMatches(catalog, index) {
+    return deepEqual(permissionIndex(catalog), index || {});
+  }
+
   function nextRoleId(preferred) {
     if (preferred && validRoleId(preferred)) return preferred;
     return 'role_' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
@@ -334,6 +351,7 @@
       let roles;
       if (decision.mode === 'remove') roles = (person.roles || []).filter((id) => id !== roleId);
       else roles = Array.isArray(decision.roles) ? decision.roles.slice() : [];
+      if ((person.roles || []).includes(ADMINISTRATOR_ROLE_ID) && !roles.includes(ADMINISTRATOR_ROLE_ID)) roles.unshift(ADMINISTRATOR_ROLE_ID);
       if (roles.includes(roleId)) errors.push('Reassignment still includes the removed role');
       if (roles.length > MAX_ROLES_PER_USER) errors.push('A person can have at most ' + MAX_ROLES_PER_USER + ' roles');
       const unknown = roles.filter((id) => id !== ADMINISTRATOR_ROLE_ID && !roleById(catalog, id));
@@ -634,9 +652,15 @@
     const attendance = {};
     const boardMinutes = {};
 
+    const memberVoting = {};
     for (const member of src.members || []) {
       if (!member || !member.id) continue;
-      members[member.id] = domainCopy(member);
+      const copy = domainCopy(member);
+      if (copy.corporateVoting && typeof copy.corporateVoting === 'object' && !Array.isArray(copy.corporateVoting)) {
+        memberVoting[member.id] = { id: member.id, memberId: member.id, corporateVoting: clone(copy.corporateVoting) };
+      }
+      delete copy.corporateVoting;
+      members[member.id] = copy;
     }
     for (const family of src.families || []) {
       if (!family || !family.id) continue;
@@ -697,7 +721,7 @@
       meta: stripVolatileMeta(src.meta)
     };
 
-    return { members, families, familyMembers, services, attendance, boardMinutes, settings };
+    return { members, memberVoting, families, familyMembers, services, attendance, boardMinutes, settings };
   }
 
   function assembleState(projected, shell) {
@@ -718,9 +742,18 @@
     }
     base.meta = stripVolatileMeta(settings.meta || {});
 
+    const voting = proj.memberVoting || {};
     base.members = Object.values(proj.members || {})
       .filter((member) => member && !member.archived)
-      .map((member) => domainCopy(member))
+      .map((member) => {
+        const copy = domainCopy(member);
+        delete copy.corporateVoting;
+        const record = voting[member.id];
+        if (record && !record.archived && record.corporateVoting && typeof record.corporateVoting === 'object') {
+          copy.corporateVoting = clone(record.corporateVoting);
+        }
+        return copy;
+      })
       .sort((a, b) => String(a.id).localeCompare(String(b.id)));
 
     const activeMemberIds = new Set(base.members.map((member) => member.id));
@@ -856,6 +889,7 @@
     const ops = [];
 
     diffEntityMap(ops, 'members', before.members, after.members, revs, 'archive');
+    diffEntityMap(ops, 'memberVoting', before.memberVoting, after.memberVoting, revs, 'archive');
     diffEntityMap(ops, 'families', before.families, after.families, revs, 'archive');
     diffEntityMap(ops, 'services', before.services, after.services, revs, 'archive');
     diffEntityMap(ops, 'boardMinutes', before.boardMinutes, after.boardMinutes, revs, 'archive');
@@ -1006,7 +1040,7 @@
     const bundled = new Set();
     if (hasFamily) {
       const group = list.filter((op) =>
-        op.collection === 'families' || op.collection === 'familyMembers' || op.collection === 'members'
+        op.collection === 'families' || op.collection === 'familyMembers' || op.collection === 'members' || op.collection === 'memberVoting'
       );
       if (group.length) {
         groups.push(group);
@@ -1014,7 +1048,16 @@
       }
     }
     for (const op of list) {
-      if (!bundled.has(op)) groups.push([op]);
+      if (bundled.has(op)) continue;
+      if (op.collection === 'members' || op.collection === 'memberVoting') {
+        const pair = list.filter((other) => !bundled.has(other)
+          && (other.collection === 'members' || other.collection === 'memberVoting')
+          && String(other.id) === String(op.id));
+        for (const other of pair) bundled.add(other);
+        groups.push(pair);
+        continue;
+      }
+      groups.push([op]);
     }
     return groups;
   }
@@ -1047,6 +1090,7 @@
   function projectionFromServerDocs(serverDocs) {
     const projected = {
       members: {},
+      memberVoting: {},
       families: {},
       familyMembers: {},
       services: {},
@@ -1064,6 +1108,7 @@
         projected.settings = domainCopy(doc);
       } else if (projected[collection]) {
         const copy = { ...domainCopy(doc), id: doc.id || id };
+        if (collection === 'members') delete copy.corporateVoting;
         if (doc.archived) copy.archived = true;
         if (doc.active === false) copy.active = false;
         projected[collection][id] = copy;
@@ -1260,7 +1305,7 @@
     let audit = null;
     if (writes.length) {
       audit = {
-        id: auditIdForOps(ops),
+        id: auditIdForOps(ops) + '_' + String(actorUid || 'anon').replace(/[^A-Za-z0-9]/g, '').slice(0, 28) + '_' + Date.parse(now).toString(36),
         actorUid,
         action: ops.map((op) => op.type + ':' + op.collection + '/' + op.id).join(', '),
         at: now,
@@ -1346,6 +1391,7 @@
     if (collection === 'users' || collection === 'auditLogs' || collection === 'settings') return isAdmin(user);
     if (!userIsApproved(user)) return false;
     if (collection === 'members') return hasLevel(user, catalog, 'members', 'view');
+    if (collection === 'memberVoting') return hasLevel(user, catalog, 'legalRecords', 'view');
     if (collection === 'families' || collection === 'familyMembers') {
       return hasLevel(user, catalog, 'families', 'view') || hasLevel(user, catalog, 'members', 'view');
     }
@@ -1365,6 +1411,7 @@
     if (isAdmin(user)) return true;
     if (collection === 'users' || collection === 'settings' || collection === 'roleCatalog') return false;
     if (collection === 'members') return hasLevel(user, catalog, 'members', 'edit');
+    if (collection === 'memberVoting') return hasLevel(user, catalog, 'legalRecords', 'edit');
     if (collection === 'families' || collection === 'familyMembers') return hasLevel(user, catalog, 'families', 'edit');
     if (collection === 'services') return hasLevel(user, catalog, 'services', 'edit');
     if (collection === 'attendance') return hasLevel(user, catalog, 'attendance', 'edit');
@@ -1385,18 +1432,28 @@
     if (collection === 'auditLogs') return canAppendAudit(user);
     const list = fields || [];
     if (collection === 'members') {
-      const legal = list.filter((field) => isLegalField(field));
-      const rest = list.filter((field) => !isLegalField(field));
-      if (legal.length && !hasLevel(user, catalog, 'legalRecords', 'edit')) return false;
-      if (rest.length && !canWrite(user, collection, catalog)) return false;
-      if (!legal.length && !rest.length) return canWrite(user, collection, catalog);
-      return true;
+      if (list.some((field) => isLegalField(field))) return false;
+      return canWrite(user, collection, catalog);
     }
     return canWrite(user, collection, catalog);
   }
 
-  function deniedOps(user, ops) {
-    return (ops || []).filter((op) => !canWriteFields(user, op.collection, Object.keys(op.fields || {})));
+  function isBlankValue(value) {
+    return value === null || value === undefined || value === '';
+  }
+
+  // Rendering fills blank voting defaults into members. A role that cannot
+  // edit legal records must not send those defaults as voting writes.
+  function dropBlankVotingOps(user, ops, catalog) {
+    if (canWrite(user, 'memberVoting', catalog)) return (ops || []).slice();
+    return (ops || []).filter((op) => {
+      if (op.collection !== 'memberVoting' || op.type === 'archive') return true;
+      return Object.entries(op.fields || {}).some(([field, value]) => field !== 'id' && field !== 'memberId' && !isBlankValue(value));
+    });
+  }
+
+  function deniedOps(user, ops, catalog) {
+    return (ops || []).filter((op) => !canWriteFields(user, op.collection, Object.keys(op.fields || {}), catalog));
   }
 
   function blankUiAccess() {
@@ -1870,6 +1927,9 @@
     canWriteFields,
     canAppendAudit,
     deniedOps,
+    dropBlankVotingOps,
+    permissionIndex,
+    permissionIndexMatches,
     uiAccess,
     isAdmin,
     userIsApproved,

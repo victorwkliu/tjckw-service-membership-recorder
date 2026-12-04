@@ -192,6 +192,80 @@ run('round-trip preserves ids, attendance, families, ESSC, and voting fields', (
   assert.strictEqual(again.meta.dirty, undefined);
 });
 
+run('corporate voting is stored apart from member documents and reassembled for JSON', () => {
+  const state = sample();
+  const projected = Model.projectState(state);
+  assert.strictEqual(projected.members.m1.corporateVoting, undefined);
+  assert.strictEqual(projected.memberVoting.m1.memberId, 'm1');
+  assert.strictEqual(projected.memberVoting.m1.corporateVoting.goodStandingCertified, true);
+  const assembled = Model.assembleState(projected);
+  assert.deepStrictEqual(assembled.members[0].corporateVoting, state.members[0].corporateVoting);
+  assert.deepStrictEqual(
+    Model.toOfficialJson(assembled).members.map((m) => m.corporateVoting),
+    Model.toOfficialJson(state).members.map((m) => m.corporateVoting)
+  );
+
+  const after = Model.clone(state);
+  after.members[0].corporateVoting.boardAdmitted = true;
+  const ops = Model.planWrites(state, after, {}).ops;
+  assert.deepStrictEqual(ops.map((op) => op.collection + '/' + op.id), ['memberVoting/m1']);
+  assert.ok(Object.keys(ops[0].fields).every((field) => field.startsWith('corporateVoting.')));
+
+  const legacy = Model.projectionFromServerDocs({ 'members/x': { id: 'x', firstName: 'X', corporateVoting: { boardAdmitted: true } } });
+  assert.strictEqual(legacy.members.x.corporateVoting, undefined);
+});
+
+run('member and voting writes for the same person share one save group', () => {
+  const ops = [
+    { collection: 'members', id: 'm1', fields: { phone: '1' } },
+    { collection: 'services', id: 's1', fields: { title: 'T' } },
+    { collection: 'memberVoting', id: 'm1', fields: { 'corporateVoting.boardAdmitted': true } },
+    { collection: 'members', id: 'm2', fields: { phone: '2' } }
+  ];
+  const groups = Model.partitionOps(ops).map((group) => group.map((op) => op.collection + '/' + op.id));
+  assert.deepStrictEqual(groups, [['members/m1', 'memberVoting/m1'], ['services/s1'], ['members/m2']]);
+});
+
+run('roles without legal record edit drop blank voting placeholders only', () => {
+  const person = (roles) => Model.normalizeUser({ status: 'approved', roles }, { uid: 'u', email: 'u@example.test' });
+  const ops = [
+    { type: 'create', collection: 'memberVoting', id: 'm5', fields: { id: 'm5', memberId: 'm5', 'corporateVoting.boardAdmitted': null, 'corporateVoting.legalRegisterEnteredAt': '' } },
+    { type: 'patch', collection: 'memberVoting', id: 'm6', fields: { 'corporateVoting.boardAdmitted': true } },
+    { type: 'create', collection: 'members', id: 'm5', fields: { firstName: 'New' } }
+  ];
+  const recorder = person(['membershipRecorder']);
+  const kept = Model.dropBlankVotingOps(recorder, ops);
+  assert.deepStrictEqual(kept.map((op) => op.collection + '/' + op.id), ['memberVoting/m6', 'members/m5']);
+  assert.deepStrictEqual(Model.deniedOps(recorder, kept).map((op) => op.collection + '/' + op.id), ['memberVoting/m6']);
+  assert.strictEqual(Model.dropBlankVotingOps(person(['boardMember']), ops).length, 3);
+});
+
+run('the permission index lists the roles granting each area', () => {
+  const catalog = Model.defaultRoleCatalog({ administratorUids: ['admin'] });
+  const index = Model.permissionIndex(catalog);
+  assert.strictEqual(Object.keys(index).length, 14);
+  assert.ok(index.membersView.includes('viewer'));
+  assert.ok(!index.membersEdit.includes('viewer'));
+  assert.ok(index.legalRecordsEdit.includes('boardMember'));
+  assert.ok(!index.legalRecordsView.includes('membershipRecorder'));
+  assert.ok(Object.values(index).every((ids) => !ids.includes('administrator')));
+  assert.strictEqual(Model.permissionIndexMatches(catalog, index), true);
+  const changed = Model.configureRole(catalog, 'viewer', { members: 'edit' }, {});
+  assert.strictEqual(Model.permissionIndexMatches(changed.catalog, index), false);
+  assert.ok(Model.permissionIndex(changed.catalog).membersEdit.includes('viewer'));
+});
+
+run('reassigning a removed role never strips Administrator', () => {
+  const catalog = Model.createCustomRole(Model.defaultRoleCatalog({ administratorUids: ['a1'] }), 'Temp', 'role_temp').catalog;
+  const users = [
+    { uid: 'a1', status: 'approved', roles: ['administrator', 'role_temp'] },
+    { uid: 'a2', status: 'approved', roles: ['administrator'] }
+  ];
+  const plan = Model.planRoleRemoval(catalog, users, 'role_temp', { a1: { mode: 'reassign', roles: ['viewer'] } });
+  assert.strictEqual(plan.ok, true, JSON.stringify(plan.errors));
+  assert.deepStrictEqual(plan.userWrites, [{ uid: 'a1', roles: ['administrator', 'viewer'] }]);
+});
+
 run('attendance document ids are deterministic', () => {
   assert.strictEqual(Model.attendanceDocId('s1', 'm1'), Model.attendanceDocId('s1', 'm1'));
   assert.notStrictEqual(Model.attendanceDocId('s1', 'm1'), Model.attendanceDocId('s1', 'm2'));
@@ -590,7 +664,8 @@ run('pending users and viewers cannot modify church data', () => {
   assert.strictEqual(Model.canWrite(recorder, 'services'), false);
   assert.strictEqual(Model.canWrite(recorder, 'attendance'), true);
   assert.strictEqual(Model.canWriteFields(recorder, 'members', ['corporateVoting.boardAdmitted']), false);
-  assert.strictEqual(Model.canWriteFields(admin, 'members', ['corporateVoting.boardAdmitted']), true);
+  assert.strictEqual(Model.canWriteFields(admin, 'members', ['corporateVoting.boardAdmitted']), false);
+  assert.strictEqual(Model.canWrite(admin, 'memberVoting'), true);
   assert.strictEqual(Model.canRead(viewer, 'auditLogs'), false);
   assert.strictEqual(Model.canRead(admin, 'auditLogs'), true);
   assert.strictEqual(Model.canWrite(recorder, 'migration'), false);
@@ -675,8 +750,11 @@ run('dynamic roles keep permanent ids and combine grants', () => {
   assert.strictEqual(Model.canRead(person(['viewer']), 'boardMinutes'), false);
   assert.strictEqual(Model.canRead(person(['boardMember']), 'boardMinutes'), true);
   assert.strictEqual(Model.canWrite(person(['boardMember']), 'boardMinutes'), true);
-  assert.strictEqual(Model.canWriteFields(person(['boardMember']), 'members', ['corporateVoting.boardAdmitted']), true);
-  assert.strictEqual(Model.canWriteFields(person(['membershipRecorder']), 'members', ['corporateVoting.boardAdmitted']), false);
+  assert.strictEqual(Model.canWrite(person(['boardMember']), 'memberVoting'), true);
+  assert.strictEqual(Model.canRead(person(['boardMember']), 'memberVoting'), true);
+  assert.strictEqual(Model.canRead(person(['membershipRecorder']), 'memberVoting'), false);
+  assert.strictEqual(Model.canWrite(person(['membershipRecorder']), 'memberVoting'), false);
+  assert.strictEqual(Model.canRead(person(['viewer']), 'memberVoting'), false);
 
   const created = Model.createCustomRole(catalog, 'Youth helper', 'role_youth');
   assert.strictEqual(created.ok, true);

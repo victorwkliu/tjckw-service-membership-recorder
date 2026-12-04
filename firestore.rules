@@ -3,6 +3,9 @@ rules_version = '2';
 // roleCatalog/app. Those are the only get()/exists() paths. Repeated reads of
 // the same document are cached, so a request stays at 2 unique documents,
 // under the Firestore limit of 10. No configurable role id is named here.
+//
+// Confidential corporate voting data lives in memberVoting/{memberId}, which
+// follows the Legal records permission. Member documents cannot carry it.
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() {
@@ -35,27 +38,16 @@ service cloud.firestore {
       return get(catalogPath()).data;
     }
 
-    function grantAt(index, key, editOnly) {
-      return userData().roles.size() > index
-        && userData().roles[index] is string
-        && userData().roles[index] != 'administrator'
-        && catalog().roles.keys().hasAny([userData().roles[index]])
-        && (
-          catalog().roles[userData().roles[index]].permissions[key] == 'edit'
-          || (!editOnly && catalog().roles[userData().roles[index]].permissions[key] == 'view')
-        );
-    }
-
+    // The catalog index lists, per area, the role ids granting view or edit.
+    // One list comparison replaces a per-role loop and stays far below the
+    // 1,000-expression evaluation limit. A role removed from the catalog is
+    // removed from the index in the same write, so its grants stop at once.
     function hasView(key) {
-      return isAdmin()
-        || grantAt(0, key, false) || grantAt(1, key, false) || grantAt(2, key, false) || grantAt(3, key, false)
-        || grantAt(4, key, false) || grantAt(5, key, false) || grantAt(6, key, false) || grantAt(7, key, false);
+      return isAdmin() || (isApproved() && userData().roles.hasAny(catalog().index[key + 'View']));
     }
 
     function hasEdit(key) {
-      return isAdmin()
-        || grantAt(0, key, true) || grantAt(1, key, true) || grantAt(2, key, true) || grantAt(3, key, true)
-        || grantAt(4, key, true) || grantAt(5, key, true) || grantAt(6, key, true) || grantAt(7, key, true);
+      return isAdmin() || (isApproved() && userData().roles.hasAny(catalog().index[key + 'Edit']));
     }
 
     function stampsWriter() {
@@ -68,104 +60,62 @@ service cloud.firestore {
       return request.resource.data.revision == resource.data.revision + 1;
     }
 
-    function legalUntouched() {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(['corporateVoting']);
+    function indexListValid(index, key, roleIds) {
+      return index[key] is list
+        && index[key].size() <= 12
+        && roleIds.hasAll(index[key]);
     }
 
-    function validLevel(level) {
-      return level == 'none' || level == 'view' || level == 'edit';
-    }
-
-    function permissionsValid(perms) {
-      return perms.keys().hasOnly(['members', 'families', 'services', 'attendance', 'boardMinutes', 'legalRecords', 'reports'])
-        && validLevel(perms.members)
-        && validLevel(perms.families)
-        && validLevel(perms.services)
-        && validLevel(perms.attendance)
-        && validLevel(perms.boardMinutes)
-        && validLevel(perms.legalRecords)
-        && validLevel(perms.reports);
-    }
-
-    function actionsValid(actions) {
-      return actions.keys().hasOnly(['memberImport', 'memberExport', 'backupExport', 'eligibleExport', 'officialImport'])
-        && actions.memberImport is bool
-        && actions.memberExport is bool
-        && actions.backupExport is bool
-        && actions.eligibleExport is bool
-        && actions.officialImport is bool;
-    }
-
-    function entryValid(roles, role) {
-      return role.keys().hasOnly(['id', 'name', 'predefined', 'preset', 'permissions', 'actions'])
-        && role.id is string
-        && role.id.matches('^[A-Za-z][A-Za-z0-9_]{0,40}$')
-        && role.id != 'administrator'
-        && roles.keys().hasAny([role.id])
-        && role.name is string
-        && role.name.size() > 0
-        && role.name.size() < 81
-        && role.predefined is bool
-        && role.preset is string
-        && permissionsValid(role.permissions)
-        && actionsValid(role.actions);
-    }
-
-    function slotValid(roles, index) {
-      return roles.size() <= index || entryValid(roles, roles.values()[index]);
-    }
-
-    function rolesValid(roles) {
-      return roles is map
-        && roles.size() <= 12
-        && !roles.keys().hasAny(['administrator'])
-        && slotValid(roles, 0) && slotValid(roles, 1) && slotValid(roles, 2) && slotValid(roles, 3)
-        && slotValid(roles, 4) && slotValid(roles, 5) && slotValid(roles, 6) && slotValid(roles, 7)
-        && slotValid(roles, 8) && slotValid(roles, 9) && slotValid(roles, 10) && slotValid(roles, 11);
-    }
-
-    function uidSlot(index) {
-      return request.resource.data.administratorUids.size() <= index
-        || request.resource.data.administratorUids[index] is string;
+    // Enforcement keys are fixed. Settings, user management, and role
+    // management have no grantable key; they stay with Administrator.
+    function indexValid(index, roles) {
+      return index is map
+        && index.keys().hasOnly([
+          'membersView', 'membersEdit', 'familiesView', 'familiesEdit',
+          'servicesView', 'servicesEdit', 'attendanceView', 'attendanceEdit',
+          'boardMinutesView', 'boardMinutesEdit', 'legalRecordsView', 'legalRecordsEdit',
+          'reportsView', 'reportsEdit'
+        ])
+        && index.keys().hasAll([
+          'membersView', 'membersEdit', 'familiesView', 'familiesEdit',
+          'servicesView', 'servicesEdit', 'attendanceView', 'attendanceEdit',
+          'boardMinutesView', 'boardMinutesEdit', 'legalRecordsView', 'legalRecordsEdit',
+          'reportsView', 'reportsEdit'
+        ])
+        && indexListValid(index, 'membersView', roles.keys()) && indexListValid(index, 'membersEdit', roles.keys())
+        && indexListValid(index, 'familiesView', roles.keys()) && indexListValid(index, 'familiesEdit', roles.keys())
+        && indexListValid(index, 'servicesView', roles.keys()) && indexListValid(index, 'servicesEdit', roles.keys())
+        && indexListValid(index, 'attendanceView', roles.keys()) && indexListValid(index, 'attendanceEdit', roles.keys())
+        && indexListValid(index, 'boardMinutesView', roles.keys()) && indexListValid(index, 'boardMinutesEdit', roles.keys())
+        && indexListValid(index, 'legalRecordsView', roles.keys()) && indexListValid(index, 'legalRecordsEdit', roles.keys())
+        && indexListValid(index, 'reportsView', roles.keys()) && indexListValid(index, 'reportsEdit', roles.keys());
     }
 
     function catalogWriteValid() {
-      return request.resource.data.keys().hasOnly(['roles', 'administratorUids', 'revision', 'updatedAt', 'updatedBy'])
+      return request.resource.data.keys().hasOnly(['roles', 'index', 'administratorUids', 'revision', 'updatedAt', 'updatedBy'])
         && stampsWriter()
+        && request.resource.data.roles is map
+        && request.resource.data.roles.size() <= 12
+        && !request.resource.data.roles.keys().hasAny(['administrator'])
         && request.resource.data.administratorUids is list
         && request.resource.data.administratorUids.size() > 0
         && request.resource.data.administratorUids.size() <= 20
-        && uidSlot(0) && uidSlot(1) && uidSlot(2) && uidSlot(3) && uidSlot(4)
-        && rolesValid(request.resource.data.roles);
-    }
-
-    function assignable(roleId) {
-      return roleId == 'administrator' || (
-        roleId is string && catalog().roles.keys().hasAny([roleId])
-      );
-    }
-
-    function roleSlotAssignable(index) {
-      return request.resource.data.roles.size() <= index || assignable(request.resource.data.roles[index]);
+        && indexValid(request.resource.data.index, request.resource.data.roles);
     }
 
     function rolesAssignable() {
       return request.resource.data.roles is list
         && request.resource.data.roles.size() <= 8
-        && roleSlotAssignable(0) && roleSlotAssignable(1) && roleSlotAssignable(2) && roleSlotAssignable(3)
-        && roleSlotAssignable(4) && roleSlotAssignable(5) && roleSlotAssignable(6) && roleSlotAssignable(7);
+        && catalog().roles.keys().concat(['administrator']).hasAll(request.resource.data.roles);
     }
 
-    function wasAdmin() {
-      return resource.data.status == 'approved' && resource.data.roles.hasAny(['administrator']);
-    }
-
-    function stillAdmin() {
-      return request.resource.data.status == 'approved' && request.resource.data.roles.hasAny(['administrator']);
-    }
-
-    function preservesLastAdmin() {
-      return !wasAdmin() || stillAdmin() || catalog().administratorUids.size() > 1;
+    // An administrator cannot disable or demote their own account. Another
+    // administrator must do it, so the acting administrator always remains.
+    function keepsOwnAdmin(userId) {
+      return request.auth.uid != userId || (
+        request.resource.data.status == 'approved'
+        && request.resource.data.roles.hasAny(['administrator'])
+      );
     }
 
     function statusValid() {
@@ -178,11 +128,21 @@ service cloud.firestore {
       allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
       allow create: if signedIn()
         && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['email', 'displayName', 'status', 'roles', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'revision'])
         && request.resource.data.status == 'pending'
+        && request.resource.data.roles is list
         && request.resource.data.roles.size() == 0
         && request.resource.data.email == request.auth.token.email
-        && request.resource.data.updatedBy == request.auth.uid;
-      allow update: if isAdmin() && stampsWriter() && statusValid() && rolesAssignable() && preservesLastAdmin();
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.revision == 1;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'roles', 'revision', 'updatedAt', 'updatedBy'])
+        && stampsWriter()
+        && bumpsRevision()
+        && statusValid()
+        && rolesAssignable()
+        && keepsOwnAdmin(userId);
       allow delete: if false;
     }
 
@@ -193,19 +153,32 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    function onlyLegalChanged() {
-      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['corporateVoting']);
+    function memberHasNoVoting() {
+      return !request.resource.data.keys().hasAny(['corporateVoting']);
+    }
+
+    function memberVotingUnchanged() {
+      return memberHasNoVoting()
+        || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['corporateVoting']);
     }
 
     match /members/{id} {
       allow read: if hasView('members');
-      allow create: if hasEdit('members') && stampsWriter();
-      allow update: if stampsWriter()
-        && bumpsRevision()
-        && (
-          (hasEdit('members') && (hasEdit('legalRecords') || legalUntouched()))
-          || (hasEdit('legalRecords') && onlyLegalChanged())
-        );
+      allow create: if hasEdit('members') && stampsWriter() && memberHasNoVoting();
+      allow update: if hasEdit('members') && stampsWriter() && bumpsRevision() && memberVotingUnchanged();
+      allow delete: if false;
+    }
+
+    function votingDocValid(memberId) {
+      return request.resource.data.keys().hasOnly(['id', 'memberId', 'corporateVoting', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'revision', 'archived', 'archivedAt', 'archivedBy'])
+        && request.resource.data.memberId == memberId
+        && request.resource.data.corporateVoting is map;
+    }
+
+    match /memberVoting/{memberId} {
+      allow read: if hasView('legalRecords');
+      allow create: if hasEdit('legalRecords') && stampsWriter() && request.resource.data.revision == 1 && votingDocValid(memberId);
+      allow update: if hasEdit('legalRecords') && stampsWriter() && bumpsRevision() && votingDocValid(memberId);
       allow delete: if false;
     }
 
@@ -254,9 +227,11 @@ service cloud.firestore {
     match /auditLogs/{id} {
       allow read: if isAdmin();
       allow create: if isApproved()
+        && request.resource.data.keys().hasOnly(['id', 'actorUid', 'action', 'at', 'collections', 'docIds', 'area', 'details'])
         && request.resource.data.actorUid == request.auth.uid
         && request.resource.data.action is string
-        && request.resource.data.at is string;
+        && request.resource.data.at is string
+        && (!request.resource.data.keys().hasAny(['area']) || isAdmin());
       allow update, delete: if false;
     }
   }

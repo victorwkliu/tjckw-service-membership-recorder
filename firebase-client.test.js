@@ -352,6 +352,8 @@ function installClient(options) {
       const writes = [];
       const tx = {
         async get(ref) {
+          options.txReads = options.txReads || [];
+          options.txReads.push(ref.path);
           const data = options.store.get(ref.path);
           return { exists: data != null, data() { return data || null; } };
         },
@@ -471,7 +473,8 @@ function installClient(options) {
       }
       for (const callback of authCallbacks) await callback(firebaseUser);
     },
-    createdProfiles: () => options.createdProfiles || []
+    createdProfiles: () => options.createdProfiles || [],
+    txReads: () => options.txReads || []
   };
 }
 
@@ -557,7 +560,7 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-04.7'));
+  assert.ok(html.includes('Build 2026-12-04.8'));
   assert.ok(html.includes('#rolesPermissionsPanel #roleSelect{'));
   assert.ok(/#roleSelect\{[^}]*appearance:none[^}]*border:1px solid[^}]*background-image:url/.test(html));
   assert.ok(html.includes('width:20rem;min-width:18.75rem'));
@@ -568,6 +571,7 @@ async function main() {
   await liveAttendanceEditorTest();
   await roleVisibilityBrowserTest();
   await roleEditorUiTest();
+  await recorderSaveSecurityTest();
 }
 
 async function attendanceBrowserTest() {
@@ -1656,6 +1660,31 @@ async function roleEditorUiTest() {
   assert.strictEqual(duplicateAudit.data.details.sourceId, 'attendanceRecorder');
   assert.notStrictEqual(duplicateAudit.data.details.roleId, 'attendanceRecorder');
   console.log('ok - the role editor edits one role at a time and keeps removal safeguards');
+}
+
+async function recorderSaveSecurityTest() {
+  const member = { id: 'member-r', firstName: 'Rae', lastName: 'Lee', name: 'Rae Lee', status: 'Active', phone: '519-555-0100', revision: 1 };
+  const store = new Map();
+  putDoc(store, 'members', member);
+  const recorder = installClient({
+    seed: { members: [member] },
+    store,
+    currentUser: { uid: 'recorder-1', email: 'rec@example.test' },
+    profile: { email: 'rec@example.test', displayName: 'Rec', status: 'approved', roles: ['membershipRecorder'], revision: 1 }
+  });
+  await bootCloud(recorder);
+  const opened = openRecord(recorder, 'members', 'member-r');
+  submitChange(recorder, 'members', 'member-r', opened, {
+    phone: '519-555-0199',
+    corporateVoting: { boardAdmitted: null, legalRegisterCurrent: null, legalRegisterEnteredAt: '' }
+  });
+  await flush();
+  assert.strictEqual(store.get('members/member-r').phone, '519-555-0199');
+  assert.strictEqual(store.get('members/member-r').corporateVoting, undefined);
+  assert.ok(![...store.keys()].some((key) => key.startsWith('memberVoting/')));
+  assert.ok(!recorder.txReads().some((docPath) => docPath.startsWith('auditLogs/')));
+  assert.ok([...store.keys()].some((key) => key.startsWith('auditLogs/')));
+  console.log('ok - a membership recorder save skips voting placeholders and never reads the audit log');
 }
 
 main().catch((err) => {
