@@ -10,41 +10,205 @@ const path = require('path');
 const vm = require('vm');
 const ChurchModel = require('./church-model.js');
 
+function classListFor(names) {
+  const list = {
+    names: new Set(names || []),
+    toggle(name, on) {
+      if (on) this.names.add(name);
+      else this.names.delete(name);
+    },
+    add(name) { this.names.add(name); },
+    remove(name) { this.names.delete(name); },
+    contains(name) { return this.names.has(name); }
+  };
+  return list;
+}
+
+function parseAttrs(raw) {
+  const attrs = {};
+  const re = /([:@\w-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(\S+)))?/g;
+  let match;
+  while ((match = re.exec(raw))) attrs[match[1]] = match[2] ?? match[3] ?? match[4] ?? '';
+  return attrs;
+}
+
+function matchSimple(node, token) {
+  if (!node || !token) return false;
+  let sel = token;
+  let wantChecked = false;
+  if (sel.endsWith(':checked')) {
+    wantChecked = true;
+    sel = sel.slice(0, -8);
+  }
+  if (wantChecked && !node.checked) return false;
+  if (!sel) return true;
+  if (sel.charAt(0) === '#' && sel.indexOf('[') < 0) return node.id === sel.slice(1);
+  let index = 0;
+  let tag = '';
+  if (/^[a-zA-Z]/.test(sel)) {
+    const found = /^[a-zA-Z][\w-]*/.exec(sel);
+    tag = found[0].toLowerCase();
+    index = found[0].length;
+  }
+  if (tag && node.tag !== tag) return false;
+  while (index < sel.length) {
+    if (sel.charAt(index) !== '[') return false;
+    const end = sel.indexOf(']', index);
+    if (end < 0) return false;
+    const body = sel.slice(index + 1, end);
+    const eq = body.indexOf('=');
+    const name = (eq < 0 ? body : body.slice(0, eq)).trim();
+    let expected = eq < 0 ? null : body.slice(eq + 1).trim();
+    if (expected && ((expected.startsWith('"') && expected.endsWith('"')) || (expected.startsWith("'") && expected.endsWith("'")))) {
+      expected = expected.slice(1, -1);
+    }
+    const actual = node.attrs ? node.attrs[name] : undefined;
+    if (expected == null) {
+      if (actual == null) return false;
+    } else if (actual !== expected) return false;
+    index = end + 1;
+  }
+  return true;
+}
+
+function matchesChain(node, parts) {
+  if (!matchSimple(node, parts[parts.length - 1])) return false;
+  let rest = parts.slice(0, -1);
+  let parent = node.parent;
+  while (rest.length && parent) {
+    if (matchSimple(parent, rest[rest.length - 1])) rest = rest.slice(0, -1);
+    parent = parent.parent;
+  }
+  return rest.length === 0;
+}
+
+function queryAll(root, selector, includeSelf) {
+  const parts = String(selector || '').trim().split(/\s+/).filter(Boolean);
+  const out = [];
+  if (!parts.length) return out;
+  function consider(node) {
+    if (matchesChain(node, parts)) out.push(node);
+    for (const child of node.children || []) consider(child);
+  }
+  if (includeSelf) consider(root);
+  else for (const child of root.children || []) consider(child);
+  return out;
+}
+
+function syncSelectValue(select) {
+  const options = select.children || [];
+  const chosen = options.find((child) => child.tag === 'option' && child.selected) || options.find((child) => child.tag === 'option');
+  if (chosen) select.value = chosen.value || (chosen.attrs && chosen.attrs.value) || '';
+}
+
 function element() {
-  return {
+  const node = {
+    tag: '',
+    id: '',
+    attrs: {},
+    parent: null,
+    children: [],
     textContent: '',
-    innerHTML: '',
     className: '',
     disabled: false,
     checked: false,
+    selected: false,
     value: '',
     dataset: {},
-    classList: {
-      names: new Set(),
-      toggle(name, on) {
-        if (on) this.names.add(name);
-        else this.names.delete(name);
-      },
-      add(name) { this.names.add(name); },
-      remove(name) { this.names.delete(name); },
-      contains(name) { return this.names.has(name); }
-    },
+    classList: classListFor(),
+    listeners: [],
     addEventListener(type, fn) {
-      this.listeners = this.listeners || [];
       this.listeners.push({ type, fn });
     },
-    click() {
-      for (const item of this.listeners || []) {
-        if (item.type === 'click') item.fn();
+    emit(type) {
+      for (const item of this.listeners) {
+        if (item.type === type) item.fn({ target: this });
       }
     },
-    querySelectorAll() { return []; },
-    querySelector() { return null; },
+    click() {
+      if (this.disabled) return;
+      const type = (this.attrs && this.attrs.type) || '';
+      if (this.tag === 'input' && type === 'checkbox') this.checked = !this.checked;
+      for (const item of this.listeners) {
+        if (item.type === 'click') item.fn({ target: this });
+        if (item.type === 'change' && this.tag === 'input' && type === 'checkbox') item.fn({ target: this });
+      }
+    },
+    getAttribute(name) {
+      return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
+    },
+    querySelector(selector) {
+      return queryAll(this, selector, false)[0] || null;
+    },
+    querySelectorAll(selector) {
+      return queryAll(this, selector, false);
+    },
     appendChild(child) {
       if (child && typeof child.onload === 'function') child.onload();
       return child;
     }
   };
+  let html = '';
+  Object.defineProperty(node, 'innerHTML', {
+    get() { return html; },
+    set(value) {
+      html = value == null ? '' : String(value);
+      node.children = parseHtml(html);
+      node.children.forEach((child) => { child.parent = node; });
+    }
+  });
+  return node;
+}
+
+function domNode(tag, attrText) {
+  const node = element();
+  node.tag = tag;
+  node.attrs = parseAttrs(String(attrText || '').replace(/\/\s*$/, ''));
+  node.id = node.attrs.id || '';
+  if (node.attrs.value != null) node.value = node.attrs.value;
+  if (Object.prototype.hasOwnProperty.call(node.attrs, 'checked')) node.checked = true;
+  if (Object.prototype.hasOwnProperty.call(node.attrs, 'disabled')) node.disabled = true;
+  if (Object.prototype.hasOwnProperty.call(node.attrs, 'selected')) node.selected = true;
+  String(node.attrs.class || '').split(/\s+/).filter(Boolean).forEach((name) => node.classList.add(name));
+  return node;
+}
+
+function parseHtml(html) {
+  const root = { tag: 'root', children: [] };
+  const stack = [root];
+  const voidTags = { input: 1, br: 1, hr: 1, img: 1, meta: 1, link: 1, source: 1 };
+  const re = /<\/([a-zA-Z0-9]+)>|<([a-zA-Z0-9]+)([^>]*)>/g;
+  let last = 0;
+  let match;
+  while ((match = re.exec(html))) {
+    const parent = stack[stack.length - 1];
+    const text = html.slice(last, match.index);
+    if (text && parent.tag !== 'root') parent.textContent += text;
+    last = re.lastIndex;
+    if (match[1]) {
+      const tag = match[1].toLowerCase();
+      for (let i = stack.length - 1; i >= 1; i -= 1) {
+        if (stack[i].tag === tag) {
+          if (tag === 'select') syncSelectValue(stack[i]);
+          stack.length = i;
+          break;
+        }
+      }
+      continue;
+    }
+    const tag = match[2].toLowerCase();
+    const node = domNode(tag, match[3] || '');
+    parent.children.push(node);
+    node.parent = parent.tag === 'root' ? null : parent;
+    if (!(/\/\s*$/.test(match[3] || '') || voidTags[tag])) stack.push(node);
+  }
+  return root.children;
+}
+
+function queryAllIn(elements, selector) {
+  const out = [];
+  for (const el of elements.values()) out.push(...queryAll(el, selector, true));
+  return out;
 }
 
 function emptySnap() {
@@ -95,8 +259,8 @@ function installClient(options) {
       if (!elements.has(id)) elements.set(id, element());
       return elements.get(id);
     },
-    querySelector() { return null; },
-    querySelectorAll() { return []; },
+    querySelector(selector) { return queryAllIn(elements, selector)[0] || null; },
+    querySelectorAll(selector) { return queryAllIn(elements, selector); },
     createElement() { return element(); },
     addEventListener() {},
     head: element(),
@@ -393,12 +557,17 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-04.5'));
+  assert.ok(html.includes('Build 2026-12-04.7'));
+  assert.ok(html.includes('#rolesPermissionsPanel #roleSelect{'));
+  assert.ok(/#roleSelect\{[^}]*appearance:none[^}]*border:1px solid[^}]*background-image:url/.test(html));
+  assert.ok(html.includes('width:20rem;min-width:18.75rem'));
+  assert.ok(html.includes('#rolesPermissionsPanel .role-grid'));
   await attendanceBrowserTest();
   await concurrentEditBrowserTest();
   await repeatedConflictBrowserTest();
   await liveAttendanceEditorTest();
   await roleVisibilityBrowserTest();
+  await roleEditorUiTest();
 }
 
 async function attendanceBrowserTest() {
@@ -1208,8 +1377,9 @@ async function roleVisibilityBrowserTest() {
   const rolesPanel = admin.context.document.getElementById('rolesPermissionsPanel');
   assert.ok(rolesPanel.innerHTML.includes('Church Board Member'));
   assert.ok(rolesPanel.innerHTML.includes('Service &amp; Attendance Recorder'));
-  assert.ok(rolesPanel.innerHTML.includes('Create role'));
+  assert.ok(rolesPanel.innerHTML.includes('>Create<'));
   assert.ok(rolesPanel.innerHTML.includes('protected'));
+  assert.strictEqual(rolesPanel.querySelectorAll('[data-role-editor]').length, 1);
   console.log('ok - recorder roles combine and administrators keep assigned controls');
 
   const pending = await bootRole(roleProfile('pending', []));
@@ -1316,6 +1486,176 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(live.elements.get('authGate').classList.contains('hidden'), true);
   assert.strictEqual(live.elements.get('authGateDetail').textContent, '');
   console.log('ok - revoking access while the app is open clears records without a permission error');
+}
+
+function rolesHost(harness) {
+  return harness.context.document.getElementById('rolesPermissionsPanel');
+}
+
+async function roleEditorUiTest() {
+  const store = new Map();
+  const admin = await bootRole(roleProfile('approved', ['administrator']), { store });
+  const panel = () => rolesHost(admin);
+  assert.strictEqual(panel().querySelectorAll('[data-role-editor]').length, 1);
+  assert.strictEqual(panel().querySelectorAll('select[data-role-level]').length, 0);
+  assert.strictEqual(panel().querySelectorAll('[data-level="none"]').length, 7);
+  assert.strictEqual(panel().querySelectorAll('[data-level="view"]').length, 7);
+  assert.strictEqual(panel().querySelectorAll('[data-level="edit"]').length, 7);
+  assert.ok(panel().querySelector('#btnCreateRole'));
+  assert.ok(panel().querySelector('#btnDuplicateRole'));
+  assert.ok(panel().querySelector('#btnRenameRole'));
+  assert.ok(panel().querySelector('#btnRemoveRole'));
+  assert.ok(panel().querySelector('#btnResetRoleDefaults'));
+  assert.ok(panel().querySelector('#btnSaveRolePermissions'));
+  assert.ok(panel().innerHTML.includes('Imports and exports'));
+  assert.ok(panel().innerHTML.includes('protected'));
+  assert.strictEqual(panel().innerHTML.includes('>Save role<'), false);
+  const label = panel().querySelector('label[for="roleSelect"]');
+  assert.ok(label && label.textContent.includes('Select role to manage'));
+  const toolbar = panel().querySelector('#roleSelect').parent;
+  assert.ok(toolbar.classList.contains('role-toolbar'));
+  const toolbarIds = toolbar.children.map((child) => child.id);
+  assert.deepStrictEqual(toolbarIds, ['roleSelect', 'btnCreateRole', 'btnDuplicateRole', 'btnRenameRole', 'btnRemoveRole']);
+  assert.ok(panel().querySelector('#btnRemoveRole').classList.contains('role-remove-btn'));
+  assert.strictEqual(panel().querySelector('#btnCreateRole').classList.contains('role-remove-btn'), false);
+  const editor = panel().querySelector('[data-role-editor]');
+  assert.ok(editor.querySelector('h4').textContent.includes('Function permissions'));
+  const selectedName = panel().querySelector('#roleSelect option[value="attendanceRecorder"]').textContent;
+  assert.strictEqual(editor.innerHTML.includes(selectedName), false);
+  const grid = editor.children.find((child) => child.classList.contains('role-grid'));
+  assert.ok(grid);
+  assert.strictEqual(grid.children.filter((child) => child.classList.contains('role-row')).length, 7);
+  const optionValues = panel().querySelectorAll('#roleSelect option').map((option) => option.value);
+  assert.strictEqual(optionValues.includes('administrator'), false);
+  assert.ok(optionValues.includes('membershipRecorder'));
+  assert.ok(optionValues.includes('serviceAttendanceRecorder'));
+  assert.ok(optionValues.includes('boardMember'));
+  assert.ok(optionValues.includes('viewer'));
+  assert.strictEqual(panel().querySelector('#roleSelect').value, 'attendanceRecorder');
+  assert.strictEqual(panel().querySelector('[data-role-editor]').getAttribute('data-role-editor'), 'attendanceRecorder');
+
+  panel().querySelector('[data-area="members"][data-level="edit"]').click();
+  assert.ok(panel().querySelector('[data-role-dirty="1"]'));
+  assert.strictEqual(panel().querySelector('[data-area="members"][data-level="edit"]').getAttribute('aria-pressed'), 'true');
+  let asks = 0;
+  admin.context.confirm = () => {
+    asks += 1;
+    return false;
+  };
+  let select = panel().querySelector('#roleSelect');
+  select.value = 'viewer';
+  select.emit('change');
+  assert.strictEqual(asks, 1);
+  assert.strictEqual(panel().querySelector('#roleSelect').value, 'attendanceRecorder');
+  assert.strictEqual(panel().querySelector('[data-area="members"][data-level="edit"]').getAttribute('aria-pressed'), 'true');
+  admin.context.confirm = () => true;
+  panel().querySelector('#btnRemoveRole').click();
+  assert.strictEqual(panel().querySelector('[data-role-editor]'), null);
+  assert.ok(panel().innerHTML.includes('No accounts currently use this role'));
+  panel().querySelector('#btnCancelRoleRemoval').click();
+  assert.strictEqual(panel().querySelector('[data-role-editor]').getAttribute('data-role-editor'), 'attendanceRecorder');
+  assert.strictEqual(panel().querySelector('[data-area="members"][data-level="view"]').getAttribute('aria-pressed'), 'true');
+
+  panel().querySelector('[data-area="members"][data-level="edit"]').click();
+  panel().querySelector('[data-action="memberExport"]').click();
+  panel().querySelector('#btnSaveRolePermissions').click();
+  await flush();
+  let catalog = store.get('roleCatalog/app');
+  assert.strictEqual(catalog.roles.attendanceRecorder.permissions.members, 'edit');
+  assert.strictEqual(catalog.roles.attendanceRecorder.actions.memberExport, true);
+  assert.strictEqual(catalog.roles.attendanceRecorder.id, 'attendanceRecorder');
+  assert.strictEqual(panel().querySelector('[data-role-dirty="1"]'), null);
+
+  panel().querySelector('#btnResetRoleDefaults').click();
+  await flush();
+  catalog = store.get('roleCatalog/app');
+  assert.strictEqual(catalog.roles.attendanceRecorder.permissions.members, 'view');
+  assert.strictEqual(catalog.roles.attendanceRecorder.actions.memberExport, false);
+
+  panel().querySelector('#btnRenameRole').click();
+  panel().querySelector('#roleNameInput').value = 'Attendance Team';
+  panel().querySelector('#btnApplyRoleName').click();
+  await flush();
+  catalog = store.get('roleCatalog/app');
+  assert.strictEqual(catalog.roles.attendanceRecorder.name, 'Attendance Team');
+  assert.ok(panel().querySelector('#roleSelect option[value="attendanceRecorder"]').textContent.includes('Attendance Team'));
+
+  panel().querySelector('#btnDuplicateRole').click();
+  await flush();
+  catalog = store.get('roleCatalog/app');
+  const copy = Object.values(catalog.roles).find((role) => role.name === 'Copy of Attendance Team');
+  assert.ok(copy);
+  assert.notStrictEqual(copy.id, 'attendanceRecorder');
+  assert.strictEqual(copy.predefined, false);
+  assert.strictEqual(copy.permissions.attendance, 'edit');
+  assert.strictEqual(panel().querySelector('[data-role-editor]').getAttribute('data-role-editor'), copy.id);
+  assert.strictEqual(panel().querySelector('#btnResetRoleDefaults').disabled, true);
+
+  panel().querySelector('#btnCreateRole').click();
+  panel().querySelector('#roleNameInput').value = 'Youth Team';
+  panel().querySelector('#btnApplyRoleName').click();
+  await flush();
+  catalog = store.get('roleCatalog/app');
+  const youth = Object.values(catalog.roles).find((role) => role.name === 'Youth Team');
+  assert.ok(youth);
+  assert.strictEqual(youth.permissions.members, 'none');
+  assert.strictEqual(youth.permissions.services, 'none');
+  assert.strictEqual(youth.actions.memberImport, false);
+  assert.strictEqual(youth.predefined, false);
+  assert.strictEqual(panel().querySelectorAll('[data-role-editor]').length, 1);
+  assert.strictEqual(panel().querySelector('[data-role-editor]').getAttribute('data-role-editor'), youth.id);
+
+  admin.emit('users', [
+    {
+      id: 'user-1',
+      email: 'person@example.test',
+      displayName: 'Person',
+      status: 'approved',
+      roles: ['administrator'],
+      revision: 1
+    },
+    {
+      id: 'pat',
+      email: 'pat@example.test',
+      displayName: 'Pat',
+      status: 'approved',
+      roles: ['viewer'],
+      revision: 1
+    }
+  ]);
+  await flush();
+  select = panel().querySelector('#roleSelect');
+  select.value = 'viewer';
+  select.emit('change');
+  panel().querySelector('#btnRemoveRole').click();
+  assert.ok(panel().innerHTML.includes('Pat'));
+  assert.ok(panel().innerHTML.includes('Remove this assignment'));
+  assert.ok(panel().innerHTML.includes('Replace with the checked roles'));
+  const decision = panel().querySelector('[data-role-decision="pat"]');
+  decision.value = 'nope';
+  panel().querySelector('#btnConfirmRoleRemoval').click();
+  await flush();
+  assert.ok(admin.toasts.some((message) => /needs reassignment or removal/.test(message)));
+  assert.ok(store.get('roleCatalog/app').roles.viewer);
+  decision.value = 'remove';
+  panel().querySelector('#btnConfirmRoleRemoval').click();
+  await flush();
+  assert.strictEqual(store.get('roleCatalog/app').roles.viewer, undefined);
+  assert.deepStrictEqual(store.get('users/pat').roles, []);
+  assert.ok(admin.toasts.some((message) => /grants revoked/.test(message)));
+
+  const audits = admin.createdProfiles().filter((item) => String(item.path).startsWith('auditLogs/'));
+  const actions = audits.map((item) => item.data.action);
+  assert.ok(actions.includes('roles.configure'));
+  assert.ok(actions.includes('roles.reset'));
+  assert.ok(actions.includes('roles.rename'));
+  assert.ok(actions.includes('roles.duplicate'));
+  assert.ok(actions.includes('roles.create'));
+  assert.ok(actions.includes('roles.remove'));
+  const duplicateAudit = audits.find((item) => item.data.action === 'roles.duplicate');
+  assert.strictEqual(duplicateAudit.data.details.sourceId, 'attendanceRecorder');
+  assert.notStrictEqual(duplicateAudit.data.details.roleId, 'attendanceRecorder');
+  console.log('ok - the role editor edits one role at a time and keeps removal safeguards');
 }
 
 main().catch((err) => {
