@@ -56,3 +56,19 @@ Restyled: header (logo, name, build), main navigation, user identity, role and c
 - Roles & Permissions is unchanged from the approved design.
 - **Overview figures** are labelled for what they count: *Active members* (Member category, not Inactive or Lost; True Seekers, visiting and inactive are listed as not included), *Services held* (up to today, for the reporting period), and *Latest attendance* (people present at the most recent recorded service). A reporting period selector (This month, Last 30 days, Last 90 days, This year, All time) drives the service statistics only. Membership and the attendance-to-record alert are not period-bound.
 - **Navigation**: Quick Add stays on the tab row from 800 px wide. On portrait tablets it reads + Add and keeps the accessible name Quick Add.
+
+## Scope of Build 2026-12-04.12 (Membership directory)
+
+The Members screen uses the V2 design system. Records, fields, family management, sorting and filters are unchanged.
+
+- **Category cards** at the top count people by Membership Category only (plus the active-member count under Member). They never use voting or legal-register data. Selecting a card applies, or clears, the Category filter.
+- **Search and filters**: a labelled search box (name, phone, email, address) with Status, Category, Group and Family filters and a Clear filters button that is enabled only while a filter is active. The voter-eligibility status filters remain limited to accounts that may read legal records.
+- **Table and cards**: the full-width table is the default on desktop. Below 1100 px (iPad) the directory shows cards, and a Table / Cards switch lets any user choose; the choice is kept on that device. Phone and email share one Contact column, and the Edit column stays in view when a narrow screen scrolls the table sideways.
+- **Badges and attendance**: Membership Category and Status use the shared badge tones (Active green, Inactive grey, Lost red). Attendance is a short bar with the percentage, coloured green from 75 %, amber from 50 %.
+- **Permissions**: Add Member, Edit, the row selection used to link families, Export Excel, Import Updates and Collect Info are built or shown only when the account holds the matching permission. Accounts that cannot edit members get a read-only **View** that opens the same member details without save, delete or family actions and without starting an edit session. The attendance column and percentages are built only when the account may read both services and attendance.
+- Roles & Permissions, the logo and the official application name are unchanged.
+- **Sideways-scroll cue** (added after visual approval): when the table is wider than its container, a "More columns: scroll sideways" line appears above it and soft fades mark each edge that has more columns. The right fade stops at the fixed Actions column. Nothing shows when every column fits. The table region is keyboard reachable.
+
+## Future improvements
+
+- **Build .15**: redesign the read-only Member Details view. Build .12 reuses the existing member form with every field disabled and the save, delete, status-management and family actions hidden. A purpose-built details layout should replace it.

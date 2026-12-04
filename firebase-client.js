@@ -1679,6 +1679,7 @@
     hideControl('btnDeleteService', !access.editServices);
     hideControl('btnAddServiceType', !access.showSettings);
     hideControl('btnDeleteMember', !access.editMembers);
+    hideControl('btnAddMember', !access.editMembers);
     hideControl('btnCreateFamily', !access.editFamilies);
     hideControl('btnReviewDuplicates', !access.editMembers);
     hideControl('btnExportMembersExcel', !access.memberExport);

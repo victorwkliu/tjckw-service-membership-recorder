@@ -8,7 +8,7 @@
   <meta http-equiv="Expires" content="0" />
   <title>Church Service & Membership Recorder</title>
   <!-- V2 design tokens and shared components. Loaded first so its cascade layers rank below Tailwind utilities. -->
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-04.11" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-04.12" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -425,7 +425,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo" width="48" height="48" />
         <div class="tjc-brand-text">
           <h1 class="tjc-app-name">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.11</div>
+          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.12</div>
         </div>
       </div>
       <div class="tjc-header-tools">
@@ -559,62 +559,102 @@
           </div>
 
           <!-- MEMBERS TAB -->
-          <div id="tab-members" class="mt-4 hidden">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <div class="min-w-0">
-                <h2 class="text-base font-semibold">Membership Directory</h2>
-                <p id="memberCountSummary" class="text-xs text-slate-500 mt-0.5">0 members</p>
+          <div id="tab-members" class="mem mt-4 hidden">
+            <div class="mem-head">
+              <div class="mem-heading">
+                <h2 class="svc-heading mem-title">Membership Directory</h2>
+                <p id="memberCountSummary" class="mem-count" aria-live="polite">0 people</p>
               </div>
-              <div class="responsive-actions">
-                <button id="btnColumnOptions" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Column Options</button>
-                <button id="btnCollectMemberInfo" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Collect Info</button>
-                <button id="btnExportMembersExcel" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Export Excel</button>
-                <label id="memberImportUpdates" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50 cursor-pointer">
+              <div class="mem-actions no-print">
+                <button id="btnAddMember" type="button" class="btn btn-primary">
+                  <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+                  Add Member
+                </button>
+                <button id="btnExportMembersExcel" type="button" class="btn btn-secondary">Export Excel</button>
+                <label id="memberImportUpdates" class="btn btn-secondary">
                   Import Updates
                   <input id="fileMembersExcel" type="file" accept=".xlsx,.xls,.csv,.json,application/json" class="hidden" multiple />
                 </label>
-              </div>
-            </div>
-            <div class="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-              <select id="memberFilterStatus" class="min-w-0 w-full rounded-xl border px-3 py-2 text-sm">
-                <option value="">All statuses</option>
-              </select>
-              <select id="memberFilterMembershipCategory" class="min-w-0 w-full rounded-xl border px-3 py-2 text-sm">
-                <option value="">All membership categories</option>
-              </select>
-              <select id="memberFilterGroup" class="min-w-0 w-full rounded-xl border px-3 py-2 text-sm">
-                <option value="">All groups</option>
-              </select>
-              <select id="memberFilterFamily" class="min-w-0 w-full rounded-xl border px-3 py-2 text-sm">
-                <option value="">All families</option>
-              </select>
-            </div>
-            <div id="memberBulkBar" class="mt-3 hidden flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-              <div class="text-sm"><span id="memberSelectionCount" class="font-semibold">0</span> selected</div>
-              <div class="responsive-actions">
-                <button id="btnClearMemberSelection" class="rounded-lg border bg-white px-3 py-1.5 text-sm">Clear</button>
-                <button id="btnBulkFamily" disabled class="rounded-lg bg-emerald-600 px-3 py-1.5 text-sm text-white disabled:cursor-not-allowed disabled:opacity-40">Create/Link Family</button>
+                <button id="btnCollectMemberInfo" type="button" class="btn btn-secondary">Collect Info</button>
+                <button id="btnColumnOptions" type="button" class="btn btn-ghost">Column Options</button>
               </div>
             </div>
 
-            <div class="mt-3 table-scroll">
-              <table class="min-w-full text-sm">
-                <thead class="bg-slate-100 text-slate-700">
-                  <tr>
-                    <th class="px-3 py-2 text-left">Name</th>
-                    <th class="px-3 py-2 text-left">Phone</th>
-                    <th class="px-3 py-2 text-left">Email</th>
-                    <th class="px-3 py-2 text-left">Status</th>
-                    <th class="px-3 py-2 text-left">Group</th>
-                    <th class="px-3 py-2 text-right">Attendance %</th>
-                    <th class="px-3 py-2 text-left">Joined</th>
-                    <th class="px-3 py-2 text-left">Address</th>
-                    <th class="px-3 py-2 text-right no-print">Actions</th>
-                  </tr>
-                </thead>
-                <tbody id="memberTbody" class="divide-y"></tbody>
-              </table>
+            <div class="mem-overview no-print">
+              <div id="memberSummary" class="mem-cards" role="group" aria-label="Membership categories"></div>
+              <div class="segmented mem-view-toggle" role="group" aria-label="Directory view">
+                <button id="btnMemberViewTable" type="button" data-member-view="table" aria-pressed="true">Table</button>
+                <button id="btnMemberViewCards" type="button" data-member-view="cards" aria-pressed="false">Cards</button>
+              </div>
             </div>
+
+            <div class="mem-filters no-print" role="search" aria-label="Filter members">
+              <div class="field mem-search">
+                <label class="field-label" for="memberSearch">Search</label>
+                <input id="memberSearch" type="search" class="input" placeholder="Name, phone, email or address" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="memberFilterStatus">Status</label>
+                <select id="memberFilterStatus" class="select">
+                  <option value="">All statuses</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="memberFilterMembershipCategory">Category</label>
+                <select id="memberFilterMembershipCategory" class="select">
+                  <option value="">All categories</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="memberFilterGroup">Group</label>
+                <select id="memberFilterGroup" class="select">
+                  <option value="">All groups</option>
+                </select>
+              </div>
+              <div class="field">
+                <label class="field-label" for="memberFilterFamily">Family</label>
+                <select id="memberFilterFamily" class="select">
+                  <option value="">All families</option>
+                </select>
+              </div>
+              <div class="mem-clear">
+                <button id="btnClearMemberFilters" type="button" class="btn btn-ghost" disabled>Clear filters</button>
+              </div>
+            </div>
+
+            <div id="memberBulkBar" class="mem-bulk hidden no-print">
+              <div class="mem-bulk-count"><span id="memberSelectionCount" class="mem-bulk-num">0</span> selected</div>
+              <div class="mem-bulk-actions">
+                <button id="btnClearMemberSelection" type="button" class="btn btn-secondary btn-sm">Clear</button>
+                <button id="btnBulkFamily" type="button" disabled class="btn btn-primary btn-sm">Create/Link Family</button>
+              </div>
+            </div>
+
+            <div id="memberTableShell" class="mem-table-shell">
+              <p id="memberScrollHint" class="mem-scroll-hint no-print" aria-hidden="true">More columns: scroll sideways <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></p>
+              <div class="mem-table-frame">
+                <div id="memberTableWrap" class="mem-table-wrap" tabindex="0" role="region" aria-label="Membership table. Scrolls sideways when the screen is narrow.">
+                  <table class="mem-table">
+                    <thead>
+                      <tr id="memberHeadRow">
+                        <th>Name</th>
+                        <th>Category</th>
+                        <th>Status</th>
+                        <th>Phone</th>
+                        <th>Email</th>
+                        <th>Group</th>
+                        <th>Attendance</th>
+                        <th class="no-print">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody id="memberTbody"></tbody>
+                  </table>
+                </div>
+                <span class="mem-fade mem-fade-left" aria-hidden="true"></span>
+                <span class="mem-fade mem-fade-right" aria-hidden="true"></span>
+              </div>
+            </div>
+            <ul id="memberCardList" class="mem-list hidden" aria-label="Members"></ul>
           </div>
 
           <!-- ATTENDANCE TAB -->
@@ -1222,7 +1262,7 @@
                 </div>
               </div>
             </details>
-            <div class="flex flex-wrap gap-2 pt-1">
+            <div id="memberFormActions" class="flex flex-wrap gap-2 pt-1">
               <button class="flex-1 min-w-[8rem] rounded-xl bg-emerald-600 text-white px-3 py-2 text-sm hover:bg-emerald-700" type="submit">Save Member</button>
               <button id="btnClearMemberForm" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50" type="button">Clear</button>
               <button id="btnDeleteMember" type="button" class="hidden rounded-xl border border-rose-300 text-rose-700 px-3 py-2 text-sm hover:bg-rose-50">Delete</button>
@@ -1920,7 +1960,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-04.11';
+    const APP_BUILD = '2026-12-04.12';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -3101,7 +3141,7 @@
 
       if(memberFilterMembershipCategory){
         const prevFilterValue = memberFilterMembershipCategory.value;
-        const filterOpts = ['<option value="">All membership categories</option>']
+        const filterOpts = ['<option value="">All categories</option>']
           .concat(list.map(c => `<option value="${esc(c)}">${esc(c)}</option>`));
         memberFilterMembershipCategory.innerHTML = filterOpts.join('');
         if(prevFilterValue && list.includes(prevFilterValue)) memberFilterMembershipCategory.value = prevFilterValue;
@@ -3313,7 +3353,7 @@
       // Local sandbox: no accounts, nothing is restricted.
       return {
         viewRecords: true, viewServices: true, viewMembers: true, viewFamilies: true, viewAttendance: true, viewReports: true,
-        editServices: true, editMembers: true, recordAttendance: true, showSettings: true
+        editServices: true, editMembers: true, editFamilies: true, recordAttendance: true, showSettings: true
       };
     }
 
@@ -4781,128 +4821,364 @@
 
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-    function renderMembers(){
-      const q = '';
-      const statusFilter = memberFilterStatus.value;
-      const voterFilter = statusFilter === '__eligible_voter' || statusFilter === '__ineligible_voter' || statusFilter === '__needs_review_voter';
-      const memCat = memberFilterMembershipCategory ? memberFilterMembershipCategory.value : '';
-      const group = memberFilterGroup.value;
-      const family = memberFilterFamily ? memberFilterFamily.value : '';
+    // ---- Members directory (V2) --------------------------------------------
+    // Same records, filters and permissions as before, in the V2 layout. The
+    // attendance column and percentages are built only for accounts that may
+    // read both services and attendance; summary cards use non-legal data only.
+    const MEMBER_VIEW_KEY = 'tjckw.memberView';
+    let memberViewPreference = '';
+    try{ memberViewPreference = (window.localStorage && window.localStorage.getItem(MEMBER_VIEW_KEY)) || ''; }catch(e){ memberViewPreference = ''; }
+    let memberDirectoryRows = [];
 
-      let rows = state.members.slice();
-      rows = rows.filter(m => {
-        const voter = voterFilter ? getVoterStatus(m.id) : null;
-        const statusMatches = !statusFilter
-          || (statusFilter === '__eligible_voter' && (voter?.result === 'Eligible' || voter?.eligible))
-          || (statusFilter === '__needs_review_voter' && voter?.result === 'Needs Review')
-          || (statusFilter === '__ineligible_voter' && voter?.result === 'Not Eligible')
-          || (!voterFilter && m.status === statusFilter);
+    function memberDirectoryAccess(){
+      const a = overviewAccess();
+      return {
+        edit: !!a.editMembers,
+        // Row selection exists only to link families, and only editors of both may use it.
+        link: !!(a.editFamilies && a.editMembers),
+        attendance: !!(a.viewServices && a.viewAttendance)
+      };
+    }
+
+    function memberViewMode(){
+      if(memberViewPreference === 'table' || memberViewPreference === 'cards') return memberViewPreference;
+      // Automatic: table on desktop, cards on iPad-sized screens.
+      const wide = typeof window.matchMedia === 'function' ? window.matchMedia('(min-width: 1100px)').matches : true;
+      return wide ? 'table' : 'cards';
+    }
+
+    function memberCategoryTone(label){
+      const k = normalizeLabel(label);
+      if(k === 'member') return 'primary';
+      if(k === 'true seeker' || k === 'truth seeker') return 'accent';
+      if(k === 'visiting member' || k === 'visitor') return 'warning';
+      return 'neutral';
+    }
+
+    function memberStatusTone(status){
+      const k = normalizeLabel(status);
+      if(k === 'active') return 'success';
+      if(k === 'lost') return 'danger';
+      if(k === 'visitor') return 'warning';
+      return 'neutral';
+    }
+
+    function memberBadge(text, tone){
+      if(!text) return '<span class="mem-dash" aria-label="Not set">—</span>';
+      return `<span class="badge" data-tone="${tone}"><span class="badge-dot" aria-hidden="true"></span>${esc(text)}</span>`;
+    }
+
+    function memberAttendanceHtml(memberId){
+      const att = formatAttendancePct(memberId);
+      if(att.value === null) return '<span class="mem-dash" aria-label="No attendance recorded">—</span>';
+      const level = att.value >= 75 ? 'high' : att.value >= 50 ? 'mid' : 'low';
+      return `<span class="mem-att" data-level="${level}" role="img" aria-label="Attendance ${att.value} percent" title="Attended ${att.value}% of recorded services"><span class="mem-att-bar" aria-hidden="true"><span style="width:${att.value}%"></span></span><span class="mem-att-num mono">${att.value}%</span></span>`;
+    }
+
+    function memberCategoryList(){
+      return (state.membershipCategories || defaults().membershipCategories)
+        .filter(c => normalizeLabel(c) !== 'visitor')
+        .slice()
+        .sort((a,b)=>a.localeCompare(b));
+    }
+
+    function readMemberFilters(){
+      const status = memberFilterStatus ? memberFilterStatus.value : '';
+      return {
+        q: (document.getElementById('memberSearch')?.value || '').trim().toLowerCase(),
+        status,
+        voter: status === '__eligible_voter' || status === '__ineligible_voter' || status === '__needs_review_voter',
+        category: memberFilterMembershipCategory ? memberFilterMembershipCategory.value : '',
+        group: memberFilterGroup ? memberFilterGroup.value : '',
+        family: memberFilterFamily ? memberFilterFamily.value : ''
+      };
+    }
+
+    function memberFiltersActive(f){
+      return !!(f.q || f.status || f.category || f.group || f.family);
+    }
+
+    function filterMemberRows(f){
+      const rows = state.members.filter(m => {
+        const voter = f.voter ? getVoterStatus(m.id) : null;
+        const statusMatches = !f.status
+          || (f.status === '__eligible_voter' && (voter?.result === 'Eligible' || voter?.eligible))
+          || (f.status === '__needs_review_voter' && voter?.result === 'Needs Review')
+          || (f.status === '__ineligible_voter' && voter?.result === 'Not Eligible')
+          || (!f.voter && m.status === f.status);
         return statusMatches
-          && (!voterFilter || normalizeLabel(getMembershipCategory(m)) === 'member')
-          && (!memCat || getMembershipCategory(m) === memCat)
-          && (!group || m.group === group)
-          && (!family || FamilyDomain.getMemberFamilyId(m) === family)
-          && memberMatches(m, q);
+          && (!f.voter || normalizeLabel(getMembershipCategory(m)) === 'member')
+          && (!f.category || getMembershipCategory(m) === f.category)
+          && (!f.group || m.group === f.group)
+          && (!f.family || FamilyDomain.getMemberFamilyId(m) === f.family)
+          && memberMatches(m, f.q);
       });
       rows.sort(compareMembersForList);
+      return rows;
+    }
+
+    // Compact category cards. Counts come from the category label alone, so they
+    // never expose voting or legal-register information.
+    function renderMemberSummary(f){
+      const host = document.getElementById('memberSummary');
+      if(!host) return;
+      const cats = memberCategoryList();
+      const counts = new Map(cats.map(c => [c, 0]));
+      let other = 0;
+      state.members.forEach(m => {
+        const c = getMembershipCategory(m);
+        if(counts.has(c)) counts.set(c, counts.get(c) + 1); else other++;
+      });
+      const activeMembers = state.members.filter(isMembershipPerson).length;
+      const card = (value, label, tone, note) => {
+        const pressed = (f.category || '') === value;
+        return `<button type="button" class="mem-card" data-tone="${tone}" data-mem-category="${esc(value)}" aria-pressed="${pressed ? 'true' : 'false'}">
+          <span class="mem-card-count mono">${counts.has(value) ? counts.get(value) : (value === '' ? state.members.length : other)}</span>
+          <span class="mem-card-text"><span class="mem-card-label">${esc(label)}</span>${note ? `<span class="mem-card-note">${esc(note)}</span>` : ''}</span>
+        </button>`;
+      };
+      const parts = [card('', 'All people', 'neutral', '')];
+      cats.forEach(c => parts.push(card(c, c, memberCategoryTone(c), normalizeLabel(c) === 'member' ? `${activeMembers} active` : '')));
+      host.innerHTML = parts.join('');
+    }
+
+    function renderMembers(){
+      const access = memberDirectoryAccess();
+      const filters = readMemberFilters();
+      const voterFilter = filters.voter;
+      const showAttendance = access.attendance;
+      const rows = filterMemberRows(filters);
+      memberDirectoryRows = rows;
+
+      const clearBtn = document.getElementById('btnClearMemberFilters');
+      if(clearBtn) clearBtn.disabled = !memberFiltersActive(filters);
+      renderMemberSummary(filters);
+
+      const mode = memberViewMode();
+      (document.getElementById('memberTableShell') || document.getElementById('memberTableWrap'))?.classList.toggle('hidden', mode !== 'table');
+      document.getElementById('memberCardList')?.classList.toggle('hidden', mode !== 'cards');
+      document.querySelectorAll('[data-member-view]').forEach(b => b.setAttribute('aria-pressed', b.dataset.memberView === mode ? 'true' : 'false'));
 
       const cols = state.memberColumns || defaults().memberColumns;
-
-      // Build header dynamically
-      const headers = [];
-      headers.push('<th class="px-3 py-2 text-left no-print"><input id="selectAllMembers" type="checkbox" aria-label="Select all filtered members"></th>');
-      headers.push('<th class="px-3 py-2 text-left">Name</th>');
-      if(cols.phone) headers.push('<th class="px-3 py-2 text-left">Phone</th>');
-      if(cols.email) headers.push('<th class="px-3 py-2 text-left">Email</th>');
-      if(cols.status) headers.push('<th class="px-3 py-2 text-left">Status</th>');
-      if(cols.group) headers.push('<th class="px-3 py-2 text-left">Group</th>');
-      if(cols.family) headers.push('<th class="px-3 py-2 text-left">Family</th>');
-      if(cols.attendance) headers.push(`<th class="px-3 py-2 text-right">${voterFilter ? 'Overall Attendance %' : 'Attendance %'}</th>`);
-      if(voterFilter) headers.push('<th class="px-3 py-2 text-left">Voter-Period Attendance</th>');
-      if(cols.joined) headers.push('<th class="px-3 py-2 text-left">Joined</th>');
-      if(cols.address) headers.push('<th class="px-3 py-2 text-left">Address</th>');
-      if(voterFilter) headers.push('<th class="px-3 py-2 text-left">Voter Eligibility / Reason</th>');
-      headers.push('<th class="px-3 py-2 text-right no-print">Actions</th>');
-
-      const headerRow = document.querySelector('#memberTbody')?.parentElement?.parentElement?.querySelector('thead tr');
-      if(headerRow) {
-        headerRow.innerHTML = headers.join('');
-      }
+      const showAtt = showAttendance && cols.attendance !== false;
 
       const totalAll = state.members.length;
-      const totalCategoryMembers = state.members.filter(m => isMembershipPerson(m)).length;
+      const activeMembers = state.members.filter(m => isMembershipPerson(m)).length;
       const summaryEl = document.getElementById('memberCountSummary');
       if(summaryEl){
-        if(rows.length === totalAll){
-          summaryEl.textContent = `${totalAll} total · ${totalCategoryMembers} membership`;
-        } else {
-          summaryEl.textContent = `Showing ${rows.length} of ${totalAll} · ${totalCategoryMembers} membership`;
-        }
+        const noun = totalAll === 1 ? 'person' : 'people';
+        summaryEl.textContent = rows.length === totalAll
+          ? `${totalAll} ${noun} · ${activeMembers} active member${activeMembers === 1 ? '' : 's'}`
+          : `Showing ${rows.length} of ${totalAll} · ${activeMembers} active member${activeMembers === 1 ? '' : 's'}`;
       }
 
-      if(rows.length === 0){
-        memberTbody.innerHTML = `<tr><td class="px-3 py-6 text-center text-slate-500" colspan="${headers.length}">No members found.</td></tr>`;
-        updateMemberBulkBar();
-        return;
-      }
-
-      memberTbody.innerHTML = rows.map(m => {
-        const att = formatAttendancePct(m.id);
-        const voter = voterFilter ? getVoterStatus(m.id) : null;
-
-        const joined = m.joined || (m.joinYear && m.joinMonth ? `${m.joinYear}-${m.joinMonth}` : (m.joinYear ? String(m.joinYear) : ''));
-        const address = m.address || [m.street, m.city, m.province, m.postcode].filter(Boolean).join(', ');
-
-        let rowHtml = `<tr class="hover:bg-slate-50">
-          <td class="px-3 py-2 no-print"><input type="checkbox" data-select-member="${esc(m.id)}" ${selectedMemberIds.has(m.id) ? 'checked' : ''} aria-label="Select ${esc(m.name||'member')}"></td>
-          <td class="px-3 py-2 font-medium">${memberNameHtml(m)}</td>`;
-        
-        if(cols.phone) rowHtml += `<td class="px-3 py-2">${esc(m.phone||'')}</td>`;
-        if(cols.email) rowHtml += `<td class="px-3 py-2">${esc(m.email||'')}</td>`;
-        if(cols.status) rowHtml += `<td class="px-3 py-2">${esc(m.status||'')}</td>`;
-        if(cols.group) rowHtml += `<td class="px-3 py-2">${esc(m.group||'')}</td>`;
-        if(cols.family) rowHtml += `<td class="px-3 py-2">${esc(getMemberFamily(m))}</td>`;
-        if(cols.attendance) rowHtml += `<td class="px-3 py-2 text-right mono ${att.color} font-semibold">${att.text}</td>`;
-        if(voterFilter){
-          const periodText = voter?.attCheck
-            ? `${voter.attCheck.count} attended · ${voter.attCheck.from} to ${voter.attCheck.to}`
-            : 'AGM period unavailable';
-          rowHtml += `<td class="px-3 py-2 text-sm ${voter?.attCheck?.passed ? 'text-emerald-700' : 'text-rose-700'}">${esc(periodText)}</td>`;
-        }
-        if(cols.joined) rowHtml += `<td class="px-3 py-2 whitespace-nowrap mono">${esc(joined)}</td>`;
-        if(cols.address) rowHtml += `<td class="px-3 py-2 max-w-[22rem] truncate" title="${esc(address)}">${esc(address)}</td>`;
-        if(voterFilter){
-          const voterText = voter?.eligible
-            ? 'Eligible'
-            : (voter?.detail || 'Eligibility requirements not met');
-          rowHtml += `<td class="px-3 py-2 max-w-[28rem] ${voter?.eligible ? 'text-emerald-700' : 'text-rose-700'}">${esc(voterText)}</td>`;
-        }
-        
-        rowHtml += `<td class="px-3 py-2 text-right no-print whitespace-nowrap">
-            <button class="rounded-lg border px-2 py-1 text-xs hover:bg-white" data-edit-member="${esc(m.id)}">Edit</button>
-          </td>
-        </tr>`;
-
-        return rowHtml;
-      }).join('');
-
-      memberTbody.querySelectorAll('button[data-edit-member]').forEach(btn => {
-        btn.addEventListener('click', () => startEditMember(btn.getAttribute('data-edit-member')));
+      const rowAction = (m) => {
+        const label = esc(m.name || 'member');
+        return access.edit
+          ? `<button type="button" class="btn btn-secondary btn-sm" data-edit-member="${esc(m.id)}" aria-label="Edit ${label}">Edit</button>`
+          : `<button type="button" class="btn btn-ghost btn-sm" data-view-member="${esc(m.id)}" aria-label="View ${label}">View</button>`;
+      };
+      const detailsFor = (m) => ({
+        joined: m.joined || (m.joinYear && m.joinMonth ? `${m.joinYear}-${m.joinMonth}` : (m.joinYear ? String(m.joinYear) : '')),
+        address: m.address || [m.street, m.city, m.province, m.postcode].filter(Boolean).join(', ')
       });
-      memberTbody.querySelectorAll('input[data-select-member]').forEach(cb => cb.addEventListener('change', () => {
-        if(cb.checked) selectedMemberIds.add(cb.dataset.selectMember); else selectedMemberIds.delete(cb.dataset.selectMember);
-        updateMemberBulkBar();
-      }));
+      const voterTexts = (m) => {
+        const voter = getVoterStatus(m.id);
+        const periodText = !showAttendance
+          ? ''
+          : (voter?.attCheck
+            ? `${voter.attCheck.count} attended · ${voter.attCheck.from} to ${voter.attCheck.to}`
+            : 'AGM period unavailable');
+        const voterText = voter?.eligible ? 'Eligible' : (voter?.detail || 'Eligibility requirements not met');
+        return { voter, periodText, voterText };
+      };
+
+      // ---- Table ----
+      const headers = [];
+      if(access.link) headers.push('<th class="mem-th-check no-print"><input id="selectAllMembers" type="checkbox" aria-label="Select all filtered members"></th>');
+      headers.push('<th>Name</th>', '<th>Category</th>');
+      if(cols.status) headers.push('<th>Status</th>');
+      if(cols.phone || cols.email) headers.push('<th>Contact</th>');
+      if(cols.group) headers.push('<th>Group</th>');
+      if(cols.family) headers.push('<th>Family</th>');
+      if(showAtt) headers.push(`<th>${voterFilter ? 'Overall Attendance' : 'Attendance'}</th>`);
+      if(voterFilter && showAttendance) headers.push('<th>Voter-Period Attendance</th>');
+      if(cols.joined) headers.push('<th>Joined</th>');
+      if(cols.address) headers.push('<th>Address</th>');
+      if(voterFilter) headers.push('<th>Voter Eligibility / Reason</th>');
+      headers.push('<th class="mem-th-actions no-print">Actions</th>');
+      const headerRow = document.getElementById('memberHeadRow');
+      if(headerRow) headerRow.innerHTML = headers.join('');
+
+      const emptyHtml = memberFiltersActive(filters)
+        ? 'No members match these filters. Use <strong>Clear filters</strong> to see everyone.'
+        : 'No members found.';
+      if(mode === 'table'){
+        memberTbody.innerHTML = rows.length === 0
+          ? `<tr><td class="mem-empty" colspan="${headers.length}">${emptyHtml}</td></tr>`
+          : rows.map(m => {
+            const d = detailsFor(m);
+            let html = '<tr>';
+            if(access.link) html += `<td class="mem-td-check no-print"><input type="checkbox" data-select-member="${esc(m.id)}" ${selectedMemberIds.has(m.id) ? 'checked' : ''} aria-label="Select ${esc(m.name||'member')}"></td>`;
+            html += `<td class="mem-td-name">${memberNameHtml(m)}</td>`;
+            html += `<td>${memberBadge(getMembershipCategory(m), memberCategoryTone(getMembershipCategory(m)))}</td>`;
+            if(cols.status) html += `<td>${memberBadge(m.status, memberStatusTone(m.status))}</td>`;
+            if(cols.phone || cols.email){
+              const phone = cols.phone ? (m.phone || '') : '';
+              const email = cols.email ? (m.email || '') : '';
+              html += `<td class="mem-td-contact">${phone ? `<span class="mem-contact-main">${esc(phone)}</span>` : ''}${email ? `<span class="mem-contact-sub" title="${esc(email)}">${esc(email)}</span>` : ''}${!phone && !email ? '<span class="mem-dash" aria-label="No contact details">—</span>' : ''}</td>`;
+            }
+            if(cols.group) html += `<td>${esc(m.group||'')}</td>`;
+            if(cols.family) html += `<td class="mem-td-wrap">${esc(getMemberFamily(m))}</td>`;
+            if(showAtt) html += `<td>${memberAttendanceHtml(m.id)}</td>`;
+            let vt = null;
+            if(voterFilter){
+              vt = voterTexts(m);
+              if(showAttendance) html += `<td class="mem-voter" data-ok="${vt.voter?.attCheck?.passed ? 'true' : 'false'}">${esc(vt.periodText)}</td>`;
+            }
+            if(cols.joined) html += `<td class="mem-td-nowrap mono">${esc(d.joined)}</td>`;
+            if(cols.address) html += `<td class="mem-td-address" title="${esc(d.address)}">${esc(d.address)}</td>`;
+            if(voterFilter) html += `<td class="mem-voter" data-ok="${vt.voter?.eligible ? 'true' : 'false'}">${esc(vt.voterText)}</td>`;
+            html += `<td class="mem-td-actions no-print">${rowAction(m)}</td></tr>`;
+            return html;
+          }).join('');
+      } else {
+        memberTbody.innerHTML = '';
+      }
+
+      // ---- Cards (iPad / optional) ----
+      const cardList = document.getElementById('memberCardList');
+      if(cardList){
+        if(mode !== 'cards'){
+          cardList.innerHTML = '';
+        } else if(rows.length === 0){
+          cardList.innerHTML = `<li class="mem-empty mem-empty-card">${emptyHtml}</li>`;
+        } else {
+          cardList.innerHTML = rows.map(m => {
+            const d = detailsFor(m);
+            const fam = getMemberFamily(m);
+            const line = (label, value) => value ? `<div class="mem-line"><dt>${label}</dt><dd>${esc(value)}</dd></div>` : '';
+            let extra = '';
+            if(voterFilter){
+              const vt = voterTexts(m);
+              if(showAttendance) extra += `<div class="mem-line"><dt>Voter period</dt><dd class="mem-voter" data-ok="${vt.voter?.attCheck?.passed ? 'true' : 'false'}">${esc(vt.periodText)}</dd></div>`;
+              extra += `<div class="mem-line"><dt>Voter eligibility</dt><dd class="mem-voter" data-ok="${vt.voter?.eligible ? 'true' : 'false'}">${esc(vt.voterText)}</dd></div>`;
+            }
+            return `<li class="mem-person">
+              <div class="mem-person-top">
+                ${access.link ? `<input class="mem-person-check no-print" type="checkbox" data-select-member="${esc(m.id)}" ${selectedMemberIds.has(m.id) ? 'checked' : ''} aria-label="Select ${esc(m.name||'member')}">` : ''}
+                <div class="mem-person-name">${memberNameHtml(m)}</div>
+                <div class="mem-person-action no-print">${rowAction(m)}</div>
+              </div>
+              <div class="mem-person-badges">
+                ${memberBadge(getMembershipCategory(m), memberCategoryTone(getMembershipCategory(m)))}
+                ${cols.status ? memberBadge(m.status, memberStatusTone(m.status)) : ''}
+                ${showAtt ? memberAttendanceHtml(m.id) : ''}
+              </div>
+              <dl class="mem-lines">
+                ${cols.phone ? line('Phone', m.phone) : ''}
+                ${cols.email ? line('Email', m.email) : ''}
+                ${cols.group ? line('Group', m.group) : ''}
+                ${cols.family ? line('Family', fam) : ''}
+                ${cols.joined ? line('Joined', d.joined) : ''}
+                ${cols.address ? line('Address', d.address) : ''}
+                ${extra}
+              </dl>
+            </li>`;
+          }).join('');
+        }
+      }
+
       const all = document.getElementById('selectAllMembers');
       if(all){
         all.checked = rows.length > 0 && rows.every(m => selectedMemberIds.has(m.id));
         all.indeterminate = rows.some(m => selectedMemberIds.has(m.id)) && !all.checked;
-        all.addEventListener('change', () => {
-          rows.forEach(m => all.checked ? selectedMemberIds.add(m.id) : selectedMemberIds.delete(m.id));
-          renderMembers();
-        });
       }
+      updateMemberScrollHint();
       updateMemberBulkBar();
+    }
+
+    // A narrow table scrolls sideways. A hint line and edge fades appear only
+    // while more columns are hidden on that side; the Actions column stays fixed.
+    function updateMemberScrollHint(){
+      const shell = document.getElementById('memberTableShell');
+      const wrap = document.getElementById('memberTableWrap');
+      if(!shell || !wrap || !shell.dataset) return;
+      const max = wrap.scrollWidth - wrap.clientWidth;
+      const scrollable = max > 1;
+      shell.dataset.moreRight = scrollable && wrap.scrollLeft < max - 1 ? '1' : '0';
+      shell.dataset.moreLeft = scrollable && wrap.scrollLeft > 1 ? '1' : '0';
+      const actions = document.querySelector('#memberHeadRow .mem-th-actions');
+      if(shell.style && shell.style.setProperty) shell.style.setProperty('--mem-actions-w', (actions ? actions.offsetWidth : 0) + 'px');
+    }
+
+    function setMemberViewPreference(mode){
+      memberViewPreference = mode === 'cards' || mode === 'table' ? mode : '';
+      try{ if(window.localStorage) window.localStorage.setItem(MEMBER_VIEW_KEY, memberViewPreference); }catch(e){}
+      renderMembers();
+    }
+
+    function clearMemberFilters(){
+      const search = document.getElementById('memberSearch');
+      if(search) search.value = '';
+      [memberFilterStatus, memberFilterMembershipCategory, memberFilterGroup, memberFilterFamily].forEach(el => { if(el) el.value = ''; });
+      render();
+    }
+
+    // One delegated set of listeners; rows are rebuilt on every render.
+    function bindMembersDirectory(){
+      const root = document.getElementById('tab-members');
+      if(!root) return;
+      root.addEventListener('click', (e) => {
+        const target = e.target && e.target.closest ? e.target : null;
+        if(!target) return;
+        const edit = target.closest('[data-edit-member]');
+        if(edit){ startEditMember(edit.getAttribute('data-edit-member')); return; }
+        const view = target.closest('[data-view-member]');
+        if(view){ startEditMember(view.getAttribute('data-view-member'), { readOnly: true }); return; }
+        const cat = target.closest('[data-mem-category]');
+        if(cat && memberFilterMembershipCategory){
+          const value = cat.getAttribute('data-mem-category');
+          memberFilterMembershipCategory.value = memberFilterMembershipCategory.value === value ? '' : value;
+          render();
+          return;
+        }
+        const viewBtn = target.closest('[data-member-view]');
+        if(viewBtn){ setMemberViewPreference(viewBtn.getAttribute('data-member-view')); return; }
+        if(target.closest('#btnClearMemberFilters')){ clearMemberFilters(); return; }
+        if(target.closest('#btnAddMember')){ openAddMember(); }
+      });
+      root.addEventListener('change', (e) => {
+        const target = e.target;
+        if(!target || !target.closest) return;
+        if(target.id === 'selectAllMembers'){
+          memberDirectoryRows.forEach(m => target.checked ? selectedMemberIds.add(m.id) : selectedMemberIds.delete(m.id));
+          renderMembers();
+          return;
+        }
+        const cb = target.closest('[data-select-member]');
+        if(cb){
+          if(cb.checked) selectedMemberIds.add(cb.dataset.selectMember); else selectedMemberIds.delete(cb.dataset.selectMember);
+          const all = document.getElementById('selectAllMembers');
+          if(all){
+            all.checked = memberDirectoryRows.length > 0 && memberDirectoryRows.every(m => selectedMemberIds.has(m.id));
+            all.indeterminate = memberDirectoryRows.some(m => selectedMemberIds.has(m.id)) && !all.checked;
+          }
+          updateMemberBulkBar();
+        }
+      });
+      document.getElementById('memberSearch')?.addEventListener('input', renderMembers);
+      const tableWrap = document.getElementById('memberTableWrap');
+      if(tableWrap){
+        tableWrap.addEventListener('scroll', () => updateMemberScrollHint(), { passive: true });
+        window.addEventListener('resize', () => updateMemberScrollHint());
+        if(typeof ResizeObserver === 'function') new ResizeObserver(() => updateMemberScrollHint()).observe(tableWrap);
+      }
+      if(typeof window.matchMedia === 'function'){
+        const mq = window.matchMedia('(min-width: 1100px)');
+        const onChange = () => { if(!memberViewPreference && activeTab() === 'members') renderMembers(); };
+        if(mq.addEventListener) mq.addEventListener('change', onChange); else if(mq.addListener) mq.addListener(onChange);
+      }
     }
 
     function updateMemberBulkBar(){
@@ -6035,18 +6311,42 @@
       }
       _memberEditInPopup = false;
       document.body.classList.remove('overflow-hidden');
+      setMemberFormReadOnly(false);
       if(reset) resetMemberForm();
     }
 
-    function startEditMember(id){
+    // Read-only mode is the 'View' action for accounts that cannot edit members:
+    // the same details, with no save or delete controls and no edit session.
+    function setMemberFormReadOnly(on){
+      const overlay = document.getElementById('memberEditOverlay');
+      const wasReadOnly = !!(overlay && overlay.dataset.readonly === '1');
+      if(overlay) overlay.dataset.readonly = on ? '1' : '';
+      // Leaving read-only mode only undoes what read-only mode changed, so a
+      // role guard that disabled the form for this account stays in force.
+      if(on || wasReadOnly){
+        document.getElementById('memberForm')?.querySelectorAll('input, select, textarea').forEach(el => {
+          if(el.type !== 'hidden') el.disabled = !!on;
+        });
+      }
+      document.getElementById('memberFormActions')?.classList.toggle('hidden', !!on);
+    }
+
+    function openAddMember(){
+      ensureFreshDriveBeforeNewEntry().then((ok) => {
+        if(!ok) return;
+        openQuickAdd('members');
+      });
+    }
+
+    function startEditMember(id, { readOnly = false } = {}){
       const m = state.members.find(x => x.id === id);
       if(!m) return;
       setActiveTab('members');
-      isEditing.member = true;
-      document.getElementById('btnDeleteMember')?.classList.remove('hidden');
+      isEditing.member = !readOnly;
+      if(!readOnly) document.getElementById('btnDeleteMember')?.classList.remove('hidden');
       formTitle.textContent = 'Members';
       const memberFormHeading = document.getElementById('memberFormHeading');
-      if(memberFormHeading) memberFormHeading.textContent = 'Edit Member';
+      if(memberFormHeading) memberFormHeading.textContent = readOnly ? 'Member Details' : 'Edit Member';
 
       // Back-compat: allow older saved data that only had name/joined/address
       let firstName = m.firstName || '';
@@ -6099,6 +6399,14 @@
       fillCorporateVotingForm(m);
       renderFamilies();
       renderMemberFamilyCard(m);
+      if(readOnly){
+        memberEditBaseline = null;
+        openMemberEditPopup('Member Details');
+        setMemberFormReadOnly(true);
+        document.getElementById('btnDeleteMember')?.classList.add('hidden');
+        return;
+      }
+      setMemberFormReadOnly(false);
       memberEditBaseline = JSON.parse(JSON.stringify(m));
       openEditSession('members', m.id, memberEditBaseline);
       openMemberEditPopup('Edit Member');
@@ -6306,6 +6614,7 @@
       setActiveTab(btn.dataset.tab);
     }));
     bindOverview();
+    bindMembersDirectory();
 
     serviceFilterType.addEventListener('change', render);
     serviceFrom.addEventListener('change', render);

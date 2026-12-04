@@ -575,8 +575,8 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-04.11'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-04.11'"));
+  assert.ok(html.includes('Build 2026-12-04.12'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-04.12'"));
   // Shared design-system rules (v2-design.css) replace the per-panel styling.
   const designCss = fs.readFileSync(path.join(__dirname, 'v2-design.css'), 'utf8');
   assert.ok(html.includes('href="v2-design.css'));
@@ -1327,6 +1327,7 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(hidden(viewer, 'btnExportMembersExcel'), true);
   assert.strictEqual(hidden(viewer, 'memberImportUpdates'), true);
   assert.strictEqual(hidden(viewer, 'btnCollectMemberInfo'), true);
+  assert.strictEqual(hidden(viewer, 'btnAddMember'), true);
   assert.strictEqual(hidden(viewer, 'cloudImportPanel'), true);
   assert.strictEqual(hidden(viewer, 'btnCloudExport'), true);
   assert.strictEqual(hidden(viewer, 'btnExportEligibleExcel'), true);
@@ -1348,6 +1349,7 @@ async function roleVisibilityBrowserTest() {
   viewer.context.ChurchCloud.applyRoleGuards();
   assert.strictEqual(viewer.context.ChurchCloud.uiAccess().editMembers, true);
   assert.strictEqual(hidden(viewer, 'btnExportMembersExcel'), false);
+  assert.strictEqual(hidden(viewer, 'btnAddMember'), false);
   assert.strictEqual(hidden(viewer, 'tabSettings'), true);
   console.log('ok - a viewer sees lists and permitted reports without editing controls');
 
@@ -1355,6 +1357,7 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(hidden(serviceRecorder, 'btnDeleteService'), false);
   assert.strictEqual(hidden(serviceRecorder, 'btnQuickAdd'), false);
   assert.strictEqual(hidden(serviceRecorder, 'btnExportMembersExcel'), true);
+  assert.strictEqual(hidden(serviceRecorder, 'btnAddMember'), true);
   assert.strictEqual(hidden(serviceRecorder, 'btnSaveAttendance'), true);
   assert.strictEqual(hidden(serviceRecorder, 'tabSettings'), true);
   assert.strictEqual(hidden(serviceRecorder, 'btnLegalRegisterTools'), true);
@@ -1370,6 +1373,7 @@ async function roleVisibilityBrowserTest() {
   const membership = await bootRole(roleProfile('approved', ['membershipRecorder']));
   assert.strictEqual(hidden(membership, 'btnExportMembersExcel'), false);
   assert.strictEqual(hidden(membership, 'memberImportUpdates'), false);
+  assert.strictEqual(hidden(membership, 'btnAddMember'), false);
   assert.strictEqual(hidden(membership, 'btnDeleteService'), true);
   assert.strictEqual(hidden(membership, 'btnSaveAttendance'), true);
   assert.strictEqual(hidden(membership, 'btnQuickAdd'), true);
@@ -1398,6 +1402,7 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(hidden(admin, 'btnDeleteService'), false);
   assert.strictEqual(hidden(admin, 'btnSaveAttendance'), false);
   assert.strictEqual(hidden(admin, 'btnExportMembersExcel'), false);
+  assert.strictEqual(hidden(admin, 'btnAddMember'), false);
   assert.strictEqual(hidden(admin, 'btnQuickAdd'), false);
   assert.strictEqual(hidden(admin, 'btnLegalRegisterTools'), false);
   assert.strictEqual(hidden(admin, 'btnCloudExport'), false);

@@ -1,5 +1,5 @@
 /*
- * TJCKW V2 design system (Build 2026-12-04.11)
+ * TJCKW V2 design system (Build 2026-12-04.12)
  *
  * Reusable tokens and shared components. Screens use these classes instead of
  * styling each control by hand.
@@ -595,6 +595,133 @@
   }
 }
 
+/* ==== Build 2026-12-04.12: Membership directory ==== */
+@layer components {
+  .mem { container-type: inline-size; container-name: mem; min-width: 0; display: grid; gap: var(--tjc-space-4); }
+
+  .mem-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--tjc-space-3) var(--tjc-space-4); }
+  .mem-heading { min-width: 0; }
+  .mem-title { margin: 0; }
+  .mem-count { margin: 0.125rem 0 0; font-size: var(--tjc-text-sm); color: var(--tjc-muted); }
+  .mem-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tjc-space-2); }
+
+  /* Compact category cards: count first, label beside it */
+  .mem-overview { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tjc-space-3); }
+  .mem-cards { display: flex; flex-wrap: wrap; gap: var(--tjc-space-2); min-width: 0; flex: 1 1 22rem; }
+  .mem-card {
+    --card-tone: var(--tjc-border-strong);
+    display: flex;
+    align-items: center;
+    gap: 0.625rem;
+    min-width: 8.5rem;
+    min-height: 3.25rem;
+    padding: 0.375rem 0.875rem 0.375rem 0.75rem;
+    border: 1px solid var(--tjc-border);
+    border-left: 4px solid var(--card-tone);
+    border-radius: var(--tjc-radius-md);
+    background: var(--tjc-surface);
+    color: var(--tjc-text);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    touch-action: manipulation;
+    transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  }
+  .mem-card[data-tone="primary"] { --card-tone: var(--tjc-primary); }
+  .mem-card[data-tone="accent"] { --card-tone: var(--tjc-accent); }
+  .mem-card[data-tone="warning"] { --card-tone: var(--tjc-warning); }
+  .mem-card:hover { background: #F8FAFC; border-color: var(--tjc-border-strong); border-left-color: var(--card-tone); }
+  .mem-card[aria-pressed="true"] { background: var(--tjc-surface-secondary); border-color: var(--card-tone); box-shadow: inset 0 0 0 1px var(--card-tone); }
+  .mem-card:focus-visible { outline: none; box-shadow: var(--tjc-ring); }
+  .mem-card-count { font-size: 1.375rem; font-weight: 700; line-height: 1; color: var(--tjc-primary); }
+  .mem-card-text { display: grid; gap: 0.125rem; min-width: 0; }
+  .mem-card-label { font-size: 0.8125rem; font-weight: 600; color: var(--tjc-text-2); white-space: nowrap; }
+  .mem-card-note { font-size: var(--tjc-text-xs); color: var(--tjc-muted); white-space: nowrap; }
+
+  /* Search and filters: stacked on phones, a 4-column grid on iPad, one row on desktop */
+  .mem-filters { display: grid; gap: var(--tjc-space-3); grid-template-columns: minmax(0, 1fr); align-items: end; }
+  .mem-clear { display: flex; }
+  .mem-clear .btn { width: 100%; }
+  @container mem (min-width: 34rem) {
+    .mem-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .mem-search { grid-column: 1 / span 3; grid-row: 1; }
+    .mem-clear { grid-column: 4; grid-row: 1; }
+  }
+  @container mem (min-width: 64rem) {
+    .mem-filters { grid-template-columns: minmax(14rem, 1.6fr) repeat(4, minmax(0, 1fr)) auto; }
+    .mem-search, .mem-clear { grid-column: auto; grid-row: auto; }
+    .mem-clear .btn { width: auto; }
+  }
+
+  .mem-bulk { flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tjc-space-2); padding: 0.5rem var(--tjc-space-3); border: 1px solid #BCD6EA; border-radius: var(--tjc-radius-md); background: var(--tjc-accent-soft); color: var(--tjc-accent-ink); font-size: var(--tjc-text-sm); }
+  .mem-bulk-num { font-weight: 700; }
+  .mem-bulk-actions { display: flex; flex-wrap: wrap; gap: var(--tjc-space-2); }
+
+  /* Sideways-scroll cue: a hint line and edge fades, shown only while columns are hidden */
+  .mem-table-shell { --mem-actions-w: 0px; display: grid; gap: var(--tjc-space-2); min-width: 0; }
+  .mem-table-frame { position: relative; min-width: 0; }
+  .mem-scroll-hint { display: none; align-items: center; justify-content: flex-end; gap: 0.375rem; margin: 0; font-size: var(--tjc-text-xs); font-weight: 600; color: var(--tjc-accent-ink); }
+  .mem-scroll-hint .icon { width: 0.875rem; height: 0.875rem; }
+  .mem-table-shell[data-more-right="1"] .mem-scroll-hint { display: flex; }
+  .mem-fade { position: absolute; top: 1px; bottom: 1px; width: 2rem; opacity: 0; pointer-events: none; transition: opacity 150ms ease; }
+  .mem-fade-left { left: 1px; border-radius: var(--tjc-radius-md) 0 0 var(--tjc-radius-md); background: linear-gradient(to right, rgba(24, 53, 77, 0.22), rgba(24, 53, 77, 0)); }
+  .mem-fade-right { right: calc(var(--mem-actions-w) + 1px); background: linear-gradient(to left, rgba(24, 53, 77, 0.22), rgba(24, 53, 77, 0)); }
+  .mem-table-shell[data-more-left="1"] .mem-fade-left { opacity: 1; }
+  .mem-table-shell[data-more-right="1"] .mem-fade-right { opacity: 1; }
+  .mem-table-wrap:focus-visible { outline: none; box-shadow: var(--tjc-ring); }
+  @media (prefers-reduced-motion: reduce) { .mem-fade { transition: none; } }
+
+  /* Full-width table */
+  .mem-table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--tjc-border); border-radius: var(--tjc-radius-md); background: var(--tjc-surface); }
+  .mem-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--tjc-text-sm); }
+  .mem-table thead th { padding: 0.625rem 0.625rem; background: var(--tjc-surface-secondary); color: var(--tjc-primary); font-size: 0.8125rem; font-weight: 650; text-align: left; white-space: nowrap; }
+  .mem-table td { padding: 0.5rem 0.625rem; border-top: 1px solid var(--tjc-border); vertical-align: middle; }
+  .mem-table tbody tr:first-child td { border-top: 0; }
+  .mem-table tbody tr:hover { background: #F8FAFC; }
+  .mem-th-check, .mem-td-check { width: 2.25rem; }
+  /* The action column stays in view when a narrow screen scrolls the table sideways */
+  .mem-table .mem-th-actions, .mem-table .mem-td-actions { position: sticky; right: 0; width: 1%; text-align: right; white-space: nowrap; box-shadow: -1px 0 0 var(--tjc-border); }
+  .mem-table .mem-td-actions { background: var(--tjc-surface); }
+  .mem-table thead .mem-th-actions { background: var(--tjc-surface-secondary); }
+  .mem-table tbody tr:hover .mem-td-actions { background: #F8FAFC; }
+  .mem-td-name { min-width: 9rem; font-weight: 600; color: var(--tjc-text); }
+  .mem-td-nowrap { white-space: nowrap; }
+  .mem-td-wrap { min-width: 8rem; max-width: 12rem; }
+  .mem-td-contact { min-width: 9.5rem; max-width: 15rem; }
+  .mem-contact-main, .mem-contact-sub { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mem-contact-sub { font-size: var(--tjc-text-xs); color: var(--tjc-muted); }
+  .mem-contact-main + .mem-contact-sub { margin-top: 1px; }
+  .mem-td-address { min-width: 9rem; max-width: 16rem; color: var(--tjc-text-2); }
+  .mem-dash { color: var(--tjc-muted); }
+  .mem-empty { padding: var(--tjc-space-6) var(--tjc-space-4); text-align: center; color: var(--tjc-muted); }
+  .mem-voter { font-size: var(--tjc-text-sm); }
+  .mem-voter[data-ok="true"] { color: var(--tjc-success-ink); }
+  .mem-voter[data-ok="false"] { color: var(--tjc-danger-ink); }
+
+  /* Compact attendance indicator: a short bar and the percentage */
+  .mem-att { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .mem-att-bar { display: block; width: 3rem; height: 0.375rem; border-radius: var(--tjc-radius-pill); background: var(--tjc-surface-secondary); overflow: hidden; }
+  .mem-att-bar > span { display: block; height: 100%; border-radius: var(--tjc-radius-pill); background: var(--att, #8997A5); }
+  .mem-att[data-level="high"] { --att: var(--tjc-success); }
+  .mem-att[data-level="mid"] { --att: var(--tjc-warning); }
+  .mem-att[data-level="low"] { --att: #8997A5; }
+  .mem-att-num { min-width: 2.5rem; font-size: 0.8125rem; font-weight: 650; color: var(--tjc-text-2); }
+
+  /* Card view (iPad, or by choice) */
+  .mem-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--tjc-space-3); grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); }
+  .mem-person { display: grid; align-content: start; gap: var(--tjc-space-2); min-width: 0; padding: var(--tjc-space-3) var(--tjc-space-4); border: 1px solid var(--tjc-border); border-radius: var(--tjc-radius-md); background: var(--tjc-surface); box-shadow: var(--tjc-shadow-sm); }
+  .mem-person-top { display: flex; align-items: flex-start; gap: var(--tjc-space-3); }
+  .mem-person-name { flex: 1 1 auto; min-width: 0; font-weight: 650; color: var(--tjc-text); }
+  .mem-person-action { flex: 0 0 auto; }
+  .mem-person-check { margin-top: 0.25rem; }
+  .mem-person-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem 0.75rem; }
+  .mem-lines { margin: 0; display: grid; gap: 0.25rem; font-size: var(--tjc-text-sm); }
+  .mem-line { display: grid; grid-template-columns: 4.75rem minmax(0, 1fr); gap: var(--tjc-space-2); }
+  .mem-line dt { color: var(--tjc-muted); font-size: var(--tjc-text-xs); padding-top: 0.125rem; }
+  .mem-line dd { margin: 0; color: var(--tjc-text); overflow-wrap: anywhere; }
+  .mem-empty-card { grid-column: 1 / -1; border: 1px dashed var(--tjc-border-strong); border-radius: var(--tjc-radius-md); }
+}
+
 /* ---- Overrides of the older global rules in index.html ----------------
    These sit outside a layer on purpose: the legacy rules they replace are
    unlayered, and unlayered rules always beat layered ones. Every selector is
@@ -603,6 +730,9 @@
 .field > .input, .field > .select, .role-toolbar > .select { width: 100%; max-width: 100%; }
 .role-toolbar > .select { width: auto; max-width: 24rem; }
 .ov-period > .ov-period-select { width: auto; max-width: 100%; }
+.mem input[type="checkbox"] { width: 1.25rem; height: 1.25rem; min-width: 1.25rem; accent-color: var(--tjc-primary); }
+#memberEditOverlay[data-readonly="1"] #memberFamilyCard button,
+#memberEditOverlay[data-readonly="1"] #memberForm button { display: none; }
 .check > input[type="checkbox"] { width: 1.25rem; height: 1.25rem; min-width: 1.25rem; }
 .role-row .segmented > button, .tjc-status .btn { width: auto; }
 @media (max-width: 639px) {
