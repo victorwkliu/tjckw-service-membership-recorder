@@ -69,6 +69,10 @@
   let sessionToken = 0;
   let dataEpoch = 0;
   let roleGuardSwitching = false;
+  let roleCatalog = ChurchModel.defaultRoleCatalog();
+  let catalogUnsub = null;
+  let roleRemovalId = '';
+  let initialExpected = 0;
   const initialSeen = new Set();
 
   function isOfficialMode() { return official; }
@@ -254,7 +258,7 @@
       errorLine.textContent = lastError || '';
       errorLine.classList.toggle('hidden', !lastError);
     }
-    const canRetry = !!(user && ChurchModel.uiAccess(user).retrySave);
+    const canRetry = !!(user && ChurchModel.uiAccess(user, roleCatalog).retrySave);
     if (retry) retry.classList.toggle('hidden', !canRetry || (status !== 'error' && !hasPending()));
     const project = document.getElementById('cloudProjectLine');
     const region = document.getElementById('cloudRegionLine');
@@ -268,6 +272,7 @@
       usageLine.textContent = usage.reads + ' reads · ' + usage.writes + ' writes · ' + usage.deletes + ' deletes this session';
     }
     renderUsers();
+    renderRolesPanel();
   }
 
   function renderUsers() {
@@ -283,8 +288,11 @@
       return;
     }
     host.innerHTML = rows.map((row) => {
-      const roles = ChurchModel.ROLE_LIST.map((role) =>
-        '<label class="mr-3 text-xs"><input type="checkbox" data-role="' + role + '" data-uid="' + row.uid + '"' + (row.roles && row.roles.includes(role) ? ' checked' : '') + '> ' + role + '</label>'
+      const choices = [{ id: ChurchModel.ADMINISTRATOR_ROLE_ID, name: 'Administrator' }].concat(
+        Object.keys(roleCatalog.roles || {}).map((id) => roleCatalog.roles[id])
+      );
+      const roles = choices.map((role) =>
+        '<label class="mr-3 text-xs"><input type="checkbox" data-role="' + role.id + '" data-uid="' + row.uid + '"' + (row.roles && row.roles.includes(role.id) ? ' checked' : '') + '> ' + role.name + '</label>'
       ).join('');
       return '<div class="rounded-xl border p-3" data-user="' + row.uid + '">' +
         '<div class="text-sm font-medium">' + (row.displayName || row.email || row.uid) + '</div>' +
@@ -306,6 +314,13 @@
   async function updateManagedUser(uid, statusValue) {
     if (!db || !ChurchModel.isAdmin(user)) return;
     const roles = selectedRoles(uid);
+    const people = [...cache.users.values()];
+    if (user && !people.some((person) => person.uid === user.uid)) people.push(user);
+    const verdict = ChurchModel.reviewAdminChange(people, uid, statusValue, roles);
+    if (!verdict.ok) {
+      hooks.showToast(verdict.error);
+      return;
+    }
     try {
       await db.runTransaction(async (tx) => {
         const ref = db.collection('users').doc(uid);
@@ -326,6 +341,266 @@
       lastError = err.message || 'Could not update that user';
       updateHeader();
     }
+  }
+
+  function htmlEscape(value) {
+    return String(value ?? '').replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[ch]));
+  }
+
+  function rulesReviewMessage() {
+    return 'Role changes stay in this browser until the reviewed security rules are deployed.';
+  }
+
+  async function saveRoleCatalog(next, audit, quiet) {
+    const people = [...cache.users.values()];
+    if (user && ChurchModel.isAdmin(user) && !people.some((person) => person.uid === user.uid)) people.push(user);
+    const adminUids = people.filter((person) => person.status === 'approved' && (person.roles || []).includes(ChurchModel.ADMINISTRATOR_ROLE_ID)).map((person) => person.uid);
+    const draft = Object.assign({}, next, { administratorUids: adminUids.length ? adminUids : [user.uid] });
+    const check = ChurchModel.validateRoleCatalog(draft, { forWrite: true });
+    if (!check.ok) {
+      hooks.showToast(check.errors[0] || 'Those role settings are not valid');
+      return false;
+    }
+    try {
+      const ref = db.collection('roleCatalog').doc('app');
+      const snap = await ref.get();
+      usage.reads += 1;
+      const payload = Object.assign({}, check.catalog, {
+        revision: snap.exists ? Number(snap.data().revision || 0) + 1 : 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: user.uid
+      });
+      if (snap.exists) await ref.set(payload);
+      else await ref.set(payload);
+      usage.writes += 1;
+      if (audit && db.collection('auditLogs')) {
+        const entry = ChurchModel.roleAuditEntry(user.uid, audit.action, audit, payload.updatedAt);
+        await db.collection('auditLogs').doc('roles_' + Date.now().toString(36)).set(entry);
+        usage.writes += 1;
+      }
+      roleCatalog = check.catalog;
+      renderRolesPanel();
+      applyRoleGuards();
+      if (!quiet) hooks.showToast('Role settings saved');
+      return true;
+    } catch (err) {
+      if (permissionFailure(err)) hooks.showToast(rulesReviewMessage());
+      else hooks.showToast(err.message || 'Could not save roles');
+      return false;
+    }
+  }
+
+  async function ensureDefaultCatalog() {
+    if (!db || !user || !ChurchModel.isAdmin(user)) return;
+    try {
+      const ref = db.collection('roleCatalog').doc('app');
+      const snap = await ref.get();
+      usage.reads += 1;
+      if (snap.exists && ChurchModel.normalizeRoleCatalog(snap.data())) return;
+      if (snap.exists) return;
+      await saveRoleCatalog(ChurchModel.defaultRoleCatalog(), { action: 'roles.seed', details: { source: 'initial' } }, true);
+    } catch (err) {
+      if (!permissionFailure(err)) hooks.showToast(err.message || 'Could not prepare roles');
+    }
+  }
+
+  function watchRoleCatalog() {
+    if (catalogUnsub || !db || !user || !ChurchModel.userIsApproved(user)) return;
+    const token = sessionToken;
+    catalogUnsub = db.collection('roleCatalog').doc('app').onSnapshot((snap) => {
+      if (token !== sessionToken) return;
+      usage.reads += 1;
+      if (!snap.exists) {
+        if (ChurchModel.isAdmin(user)) ensureDefaultCatalog();
+        return;
+      }
+      const parsed = ChurchModel.normalizeRoleCatalog(snap.data());
+      if (!parsed) return;
+      const before = JSON.stringify(ChurchModel.uiAccess(user, roleCatalog));
+      roleCatalog = parsed;
+      const after = JSON.stringify(ChurchModel.uiAccess(user, roleCatalog));
+      renderRolesPanel();
+      if (before === after) {
+        applyRoleGuards();
+        return;
+      }
+      const accessNow = ChurchModel.uiAccess(user, roleCatalog);
+      if (!accessNow.viewRecords) {
+        stopDataListeners();
+        clearPrivateState();
+        showGate('This account cannot view church records.', 'An administrator assigns access from Settings > Roles & Permissions.');
+        updateHeader();
+        return;
+      }
+      stopDataListeners();
+      clearPrivateState();
+      startDataListeners();
+    }, (err) => {
+      if (token !== sessionToken || permissionFailure(err)) return;
+      reportListenerError(token, dataEpoch, err, 'Could not read roles');
+    });
+  }
+
+  function LEVELS_MARKUP(roleId, area, current) {
+    return ['none', 'view', 'edit'].map((level) =>
+      '<option value="' + level + '"' + (level === current ? ' selected' : '') + '>' + level + '</option>'
+    ).join('');
+  }
+
+  function renderRolesPanel() {
+    const host = document.getElementById('rolesPermissionsPanel');
+    if (!host) return;
+    if (!user || !ChurchModel.isAdmin(user)) {
+      host.innerHTML = '';
+      return;
+    }
+    const roles = Object.keys(roleCatalog.roles || {}).map((id) => roleCatalog.roles[id]).sort((a, b) => a.name.localeCompare(b.name));
+    const cards = roles.map((role) => {
+      const areas = ChurchModel.PERMISSION_AREAS.map((area) =>
+        '<label class="text-xs text-slate-600">' + area +
+        '<select class="mt-1 w-full rounded-lg border px-2 py-1 text-xs" data-role-level="' + role.id + '" data-area="' + area + '">' +
+        LEVELS_MARKUP(role.id, area, role.permissions[area] || 'none') + '</select></label>'
+      ).join('');
+      const actions = ChurchModel.ACTION_KEYS.map((key) =>
+        '<label class="mr-3 text-xs"><input type="checkbox" data-role-action="' + role.id + '" data-action="' + key + '"' + (role.actions[key] ? ' checked' : '') + '> ' + key + '</label>'
+      ).join('');
+      return '<article class="rounded-xl border p-3" data-role-card="' + role.id + '">' +
+        '<div class="flex flex-wrap items-center justify-between gap-2">' +
+        '<div><div class="text-sm font-medium">' + htmlEscape(role.name) + '</div>' +
+        '<div class="text-xs text-slate-500 mono">' + htmlEscape(role.id) + (role.predefined ? ' · predefined' : ' · custom') + '</div></div>' +
+        '<div class="flex flex-wrap gap-2">' +
+        '<button type="button" class="rounded-lg border px-2 py-1 text-xs" data-duplicate-role="' + role.id + '">Duplicate</button>' +
+        (role.predefined ? '<button type="button" class="rounded-lg border px-2 py-1 text-xs" data-reset-role="' + role.id + '">Reset</button>' : '') +
+        '<button type="button" class="rounded-lg border px-2 py-1 text-xs" data-remove-role="' + role.id + '">Remove</button>' +
+        '</div></div>' +
+        '<label class="mt-3 block text-xs text-slate-600">Display name' +
+        '<input class="mt-1 w-full rounded-lg border px-2 py-1 text-sm" data-role-name="' + role.id + '" value="' + htmlEscape(role.name) + '"></label>' +
+        '<div class="mt-3 grid gap-2 sm:grid-cols-2">' + areas + '</div>' +
+        '<div class="mt-3">' + actions + '</div>' +
+        '<button type="button" class="mt-3 rounded-lg border px-2 py-1 text-xs" data-save-role="' + role.id + '">Save role</button>' +
+        '</article>';
+    }).join('');
+    const removal = roleRemovalId && roleCatalog.roles[roleRemovalId] ? roleCatalog.roles[roleRemovalId] : null;
+    const affected = removal ? ChurchModel.usersWithRole([...cache.users.values()], removal.id) : [];
+    const removalHtml = removal ? (
+      '<section class="rounded-xl border border-amber-300 bg-amber-50 p-3">' +
+      '<h4 class="text-sm font-semibold">Remove ' + htmlEscape(removal.name) + '</h4>' +
+      '<p class="mt-1 text-xs text-slate-700">Choose reassignment or removal for every person who has this role. Saving deletes the role first, so its grants stop immediately.</p>' +
+      (affected.length ? affected.map((person) => {
+        const options = [{ id: ChurchModel.ADMINISTRATOR_ROLE_ID, name: 'Administrator' }].concat(roles.filter((role) => role.id !== removal.id));
+        return '<div class="mt-3 rounded-lg border bg-white p-2">' +
+          '<div class="text-sm">' + htmlEscape(person.displayName || person.email || person.uid) + '</div>' +
+          '<select class="mt-2 rounded-lg border px-2 py-1 text-xs" data-role-decision="' + person.uid + '">' +
+          '<option value="remove">Remove this assignment</option>' +
+          '<option value="reassign">Replace with the checked roles</option></select>' +
+          '<div class="mt-2">' + options.map((role) =>
+            '<label class="mr-3 text-xs"><input type="checkbox" data-reassign-uid="' + person.uid + '" data-role="' + role.id + '"> ' + htmlEscape(role.name) + '</label>'
+          ).join('') + '</div></div>';
+      }).join('') : '<p class="mt-2 text-xs">No accounts currently use this role.</p>') +
+      '<div class="mt-3 flex gap-2">' +
+      '<button type="button" class="rounded-lg border px-2 py-1 text-xs" id="btnConfirmRoleRemoval">Remove role</button>' +
+      '<button type="button" class="rounded-lg border px-2 py-1 text-xs" id="btnCancelRoleRemoval">Cancel</button>' +
+      '</div></section>'
+    ) : '';
+    host.innerHTML = '<h3 class="font-semibold">Roles &amp; Permissions</h3>' +
+      '<p class="mt-1 text-sm text-slate-500">Administrator keeps full access and cannot be removed. New roles start with no permissions. Multiple roles combine. Names can change; the role id stays the same.</p>' +
+      '<article class="mt-3 rounded-xl border p-3"><div class="text-sm font-medium">Administrator</div>' +
+      '<div class="text-xs text-slate-500 mono">administrator · protected</div>' +
+      '<p class="mt-2 text-xs text-slate-600">Full access to records, settings, role management, and legal registers. The last administrator cannot be removed or disabled.</p></article>' +
+      '<div class="mt-3 flex flex-wrap items-center gap-2">' +
+      '<input id="newRoleName" class="rounded-lg border px-2 py-1 text-sm" placeholder="New role name">' +
+      '<button type="button" id="btnCreateRole" class="rounded-lg border px-2 py-1 text-xs">Create role</button></div>' +
+      '<div class="mt-3 grid gap-3">' + cards + '</div>' +
+      '<div class="mt-3">' + removalHtml + '</div>';
+    host.querySelector('#btnCreateRole')?.addEventListener('click', () => {
+      const name = host.querySelector('#newRoleName');
+      const created = ChurchModel.createCustomRole(roleCatalog, name && name.value);
+      if (!created.ok) { hooks.showToast(created.errors[0]); return; }
+      saveRoleCatalog(created.catalog, { action: 'roles.create', roleId: Object.keys(created.catalog.roles).filter((id) => !roleCatalog.roles[id])[0] });
+    });
+    host.querySelectorAll('[data-save-role]').forEach((btn) => btn.addEventListener('click', () => saveConfiguredRole(btn.getAttribute('data-save-role'))));
+    host.querySelectorAll('[data-duplicate-role]').forEach((btn) => btn.addEventListener('click', () => {
+      const duplicated = ChurchModel.duplicateRole(roleCatalog, btn.getAttribute('data-duplicate-role'));
+      if (!duplicated.ok) { hooks.showToast(duplicated.errors[0]); return; }
+      saveRoleCatalog(duplicated.catalog, { action: 'roles.duplicate', sourceId: btn.getAttribute('data-duplicate-role') });
+    }));
+    host.querySelectorAll('[data-reset-role]').forEach((btn) => btn.addEventListener('click', () => {
+      const reset = ChurchModel.resetPredefinedRole(roleCatalog, btn.getAttribute('data-reset-role'));
+      if (!reset.ok) { hooks.showToast(reset.errors[0]); return; }
+      saveRoleCatalog(reset.catalog, { action: 'roles.reset', roleId: btn.getAttribute('data-reset-role') });
+    }));
+    host.querySelectorAll('[data-remove-role]').forEach((btn) => btn.addEventListener('click', () => {
+      roleRemovalId = btn.getAttribute('data-remove-role');
+      renderRolesPanel();
+    }));
+    host.querySelector('#btnCancelRoleRemoval')?.addEventListener('click', () => {
+      roleRemovalId = '';
+      renderRolesPanel();
+    });
+    host.querySelector('#btnConfirmRoleRemoval')?.addEventListener('click', () => confirmRoleRemoval());
+  }
+
+  function saveConfiguredRole(roleId) {
+    const nameInput = document.querySelector('[data-role-name="' + roleId + '"]');
+    const renamed = ChurchModel.renameRole(roleCatalog, roleId, nameInput ? nameInput.value : '');
+    if (!renamed.ok) { hooks.showToast(renamed.errors[0]); return; }
+    const permissions = {};
+    document.querySelectorAll('[data-role-level="' + roleId + '"]').forEach((select) => {
+      permissions[select.getAttribute('data-area')] = select.value;
+    });
+    const actions = {};
+    ChurchModel.ACTION_KEYS.forEach((key) => {
+      const box = document.querySelector('[data-role-action="' + roleId + '"][data-action="' + key + '"]');
+      actions[key] = !!(box && box.checked);
+    });
+    const configured = ChurchModel.configureRole(renamed.catalog, roleId, permissions, actions);
+    if (!configured.ok) { hooks.showToast(configured.errors[0]); return; }
+    saveRoleCatalog(configured.catalog, { action: 'roles.configure', roleId });
+  }
+
+  async function confirmRoleRemoval() {
+    const roleId = roleRemovalId;
+    const decisions = {};
+    document.querySelectorAll('[data-role-decision]').forEach((select) => {
+      const uid = select.getAttribute('data-role-decision');
+      const roles = [...document.querySelectorAll('[data-reassign-uid="' + uid + '"]:checked')].map((box) => box.getAttribute('data-role'));
+      decisions[uid] = { mode: select.value, roles };
+    });
+    const people = [...cache.users.values()];
+    const plan = ChurchModel.planRoleRemoval(roleCatalog, people, roleId, decisions);
+    if (!plan.ok) {
+      hooks.showToast(plan.errors[0] || 'Choose what happens to each affected account');
+      return;
+    }
+    const saved = await saveRoleCatalog(plan.nextCatalog, plan.audit);
+    if (!saved) return;
+    for (const write of plan.userWrites) {
+      const person = cache.users.get(write.uid);
+      if (!person) continue;
+      await updateUserRoles(write.uid, person.status, write.roles);
+    }
+    roleRemovalId = '';
+    renderRolesPanel();
+    hooks.showToast('Role removed and its grants revoked');
+  }
+
+  async function updateUserRoles(uid, statusValue, roles) {
+    const ref = db.collection('users').doc(uid);
+    await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      usage.reads += 1;
+      if (!snap.exists) return;
+      tx.update(ref, {
+        status: statusValue,
+        roles,
+        revision: Number(snap.data().revision || 0) + 1,
+        updatedAt: new Date().toISOString(),
+        updatedBy: user.uid
+      });
+      usage.writes += 1;
+    });
   }
 
   function serverDocs() {
@@ -433,12 +708,18 @@
     sessionToken += 1;
     dataEpoch += 1;
     stopListeners();
+    if (catalogUnsub) {
+      try { catalogUnsub(); } catch (err) { /* already stopped */ }
+      catalogUnsub = null;
+    }
     if (userUnsub) {
       try { userUnsub(); } catch (err) { /* already stopped */ }
       userUnsub = null;
     }
     started = false;
     ready = false;
+    roleCatalog = ChurchModel.defaultRoleCatalog();
+    roleRemovalId = '';
   }
 
   function listenerIsCurrent(token, epoch) {
@@ -500,7 +781,7 @@
     if (!listenerIsCurrent(token, epoch)) return;
     if (initialSeen.has(name)) return;
     initialSeen.add(name);
-    if (initialSeen.size === COLLECTION_NAMES.length + 1) finishInitialLoad(token, epoch);
+    if (initialSeen.size === initialExpected) finishInitialLoad(token, epoch);
   }
 
   function startDataListeners() {
@@ -510,14 +791,21 @@
     const epoch = dataEpoch;
     lastError = '';
     showGate('Loading church records…', 'Individual records sync after the first snapshot.');
-    for (const name of COLLECTION_NAMES) {
+    const names = COLLECTION_NAMES.filter((name) => ChurchModel.canRead(user, name, roleCatalog));
+    const readSettings = ChurchModel.canRead(user, 'settings', roleCatalog);
+    initialExpected = names.length + (readSettings ? 1 : 0);
+    if (!initialExpected) {
+      finishInitialLoad(token, epoch);
+      return;
+    }
+    for (const name of names) {
       unsubs.push(db.collection(name).onSnapshot((snap) => {
         if (!listenerIsCurrent(token, epoch)) return;
         onSnapshot(name, snap);
         noteInitial(name, token, epoch);
       }, (err) => reportListenerError(token, epoch, err, 'Could not listen to ' + name)));
     }
-    unsubs.push(db.collection('settings').doc('app').onSnapshot((snap) => {
+    if (readSettings) unsubs.push(db.collection('settings').doc('app').onSnapshot((snap) => {
       if (!listenerIsCurrent(token, epoch)) return;
       usage.reads += 1;
       if (snap.exists) cache.settings.set('app', snap.data());
@@ -875,7 +1163,7 @@
       }
       return;
     }
-    const access = ChurchModel.uiAccess(user);
+    const access = ChurchModel.uiAccess(user, roleCatalog);
     const tab = activeTabName();
     const quick = (tab === 'services' && access.editServices) || (tab === 'members' && access.editMembers);
     if (body && body.dataset) {
@@ -888,7 +1176,12 @@
       body.dataset.quickAdd = quick ? '1' : '0';
     }
     hideControl('btnQuickAdd', !quick);
+    hideControl('tabServices', !access.viewServices);
+    hideControl('tabMembers', !access.viewMembers);
+    hideControl('tabAttendance', !access.viewAttendance);
+    hideControl('tabReports', !access.viewReports);
     hideControl('tabSettings', !access.showSettings);
+    hideControl('rolesPermissionsPanel', !access.showSettings);
     if (!access.editServices) hideControl('sidePanel', true);
     hideControl('btnDeleteService', !access.editServices);
     hideControl('btnAddServiceType', !access.showSettings);
@@ -907,8 +1200,8 @@
       el.disabled = !access.recordAttendance;
     });
     hideControl('memberCorporateVotingPanel', !access.legalRecords);
-    hideControl('btnExportEligibleExcel', !access.legalRecords);
-    hideControl('btnLegalRegisterTools', !access.legalRecords);
+    hideControl('btnExportEligibleExcel', !access.eligibleExport);
+    hideControl('btnLegalRegisterTools', !access.legalEdit);
     hideControl('btnPrintReport', !access.legalRecords);
     hideControl('eligibleVoterKpi', !access.legalRecords);
     document.querySelectorAll('#voterFilterStatus option[value="eligible"], #memberFilterStatus option[value="__eligible_voter"], #memberFilterStatus option[value="__ineligible_voter"], #memberFilterStatus option[value="__needs_review_voter"]').forEach((el) => {
@@ -1159,6 +1452,10 @@
           });
           updateHeader();
           if (!ChurchModel.userIsApproved(user)) {
+            if (catalogUnsub) {
+              try { catalogUnsub(); } catch (err) { /* already stopped */ }
+              catalogUnsub = null;
+            }
             stopDataListeners();
             clearPrivateState();
             showGate(user.status === 'disabled'
@@ -1171,6 +1468,7 @@
           lastError = '';
           const extra = document.getElementById('authGateDetail');
           if (extra) extra.textContent = '';
+          watchRoleCatalog();
           if (!started) startDataListeners();
           else applyRoleGuards();
         }, (err) => {
@@ -1190,7 +1488,7 @@
     isOfficialMode,
     isReady,
     getUser,
-    uiAccess: () => ChurchModel.uiAccess(user),
+    uiAccess: () => ChurchModel.uiAccess(user, roleCatalog),
     getAckedState,
     afterLocalSave,
     beginEditSession,

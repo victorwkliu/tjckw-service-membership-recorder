@@ -153,7 +153,7 @@ function installClient(options) {
                   if (index >= 0) userDocListeners.splice(index, 1);
                 };
               }
-              const listener = { name, success, error };
+              const listener = { name, success, error, doc: true };
               listeners.push(listener);
               success(options.seed ? emptySnap() : approved);
               return function unsubscribe() {};
@@ -271,7 +271,17 @@ function installClient(options) {
         }
       }
       for (const listener of listeners) {
-        if (listener.name === name) listener.success(docsSnap(docs, 'modified'));
+        if (listener.name === name && !listener.doc) listener.success(docsSnap(docs, 'modified'));
+      }
+    },
+    emitDoc(name, data) {
+      const snap = {
+        exists: data != null,
+        id: 'app',
+        data() { return data || {}; }
+      };
+      for (const listener of listeners) {
+        if (listener.name === name && listener.doc) listener.success(snap);
       }
     },
     emitProfile(profile) {
@@ -380,8 +390,10 @@ async function main() {
   assert.ok(html.includes('id="tabSettings"'));
   assert.ok(html.includes('id="memberImportUpdates"'));
   assert.ok(html.includes('ChurchCloud.uiAccess'));
+  assert.ok(html.includes('id="rolesPermissionsPanel"'));
+  assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-04.4'));
+  assert.ok(html.includes('Build 2026-12-04.5'));
   await attendanceBrowserTest();
   await concurrentEditBrowserTest();
   await repeatedConflictBrowserTest();
@@ -1130,6 +1142,15 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(viewer.context.document.body.dataset.editServices, '0');
   assert.strictEqual(viewer.context.document.body.dataset.showSettings, '0');
   assertNoPermissionError(viewer);
+  const youth = ChurchModel.configureRole(ChurchModel.defaultRoleCatalog(), 'viewer', {
+    members: 'edit', families: 'view', services: 'view', attendance: 'view', reports: 'view'
+  }, { memberImport: true, memberExport: true });
+  viewer.emitDoc('roleCatalog', youth.catalog);
+  await flush();
+  viewer.context.ChurchCloud.applyRoleGuards();
+  assert.strictEqual(viewer.context.ChurchCloud.uiAccess().editMembers, true);
+  assert.strictEqual(hidden(viewer, 'btnExportMembersExcel'), false);
+  assert.strictEqual(hidden(viewer, 'tabSettings'), true);
   console.log('ok - a viewer sees lists and permitted reports without editing controls');
 
   const serviceRecorder = await bootRole(roleProfile('approved', ['serviceRecorder']));
@@ -1184,6 +1205,11 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(hidden(admin, 'btnCloudExport'), false);
   assert.strictEqual(hidden(admin, 'cloudImportPanel'), false);
   assert.strictEqual(admin.context.document.body.dataset.showSettings, '1');
+  const rolesPanel = admin.context.document.getElementById('rolesPermissionsPanel');
+  assert.ok(rolesPanel.innerHTML.includes('Church Board Member'));
+  assert.ok(rolesPanel.innerHTML.includes('Service &amp; Attendance Recorder'));
+  assert.ok(rolesPanel.innerHTML.includes('Create role'));
+  assert.ok(rolesPanel.innerHTML.includes('protected'));
   console.log('ok - recorder roles combine and administrators keep assigned controls');
 
   const pending = await bootRole(roleProfile('pending', []));

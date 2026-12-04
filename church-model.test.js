@@ -666,6 +666,99 @@ run('role visibility combines assigned roles and keeps administrators', () => {
   assert.deepStrictEqual(created.roles, []);
 });
 
+run('dynamic roles keep permanent ids and combine grants', () => {
+  const person = (roles) => Model.normalizeUser({ status: 'approved', roles }, { uid: 'u', email: 'u@example.test' });
+  const catalog = Model.defaultRoleCatalog({ administratorUids: ['admin'] });
+  assert.strictEqual(catalog.roles.serviceAttendanceRecorder.name, 'Service & Attendance Recorder');
+  assert.strictEqual(catalog.roles.boardMember.name, 'Church Board Member');
+  assert.strictEqual(catalog.roles.viewer.permissions.boardMinutes, 'none');
+  assert.strictEqual(Model.canRead(person(['viewer']), 'boardMinutes'), false);
+  assert.strictEqual(Model.canRead(person(['boardMember']), 'boardMinutes'), true);
+  assert.strictEqual(Model.canWrite(person(['boardMember']), 'boardMinutes'), true);
+  assert.strictEqual(Model.canWriteFields(person(['boardMember']), 'members', ['corporateVoting.boardAdmitted']), true);
+  assert.strictEqual(Model.canWriteFields(person(['membershipRecorder']), 'members', ['corporateVoting.boardAdmitted']), false);
+
+  const created = Model.createCustomRole(catalog, 'Youth helper', 'role_youth');
+  assert.strictEqual(created.ok, true);
+  assert.strictEqual(created.catalog.roles.role_youth.permissions.members, 'none');
+  assert.strictEqual(created.catalog.roles.role_youth.actions.memberExport, false);
+  const renamed = Model.renameRole(created.catalog, 'role_youth', 'Youth ministry');
+  assert.strictEqual(renamed.catalog.roles.role_youth.name, 'Youth ministry');
+  assert.strictEqual(renamed.catalog.roles.role_youth.id, 'role_youth');
+  const configured = Model.configureRole(renamed.catalog, 'role_youth', { services: 'edit', members: 'view' }, { memberExport: false });
+  assert.strictEqual(configured.ok, true);
+  const helper = Model.uiAccess(person(['viewer', 'role_youth']), configured.catalog);
+  assert.strictEqual(helper.viewMembers, true);
+  assert.strictEqual(helper.editMembers, false);
+  assert.strictEqual(helper.editServices, true);
+  assert.strictEqual(helper.showSettings, false);
+  assert.strictEqual(helper.legalRecords, false);
+
+  const duplicated = Model.duplicateRole(configured.catalog, 'role_youth', 'role_youth_copy');
+  assert.strictEqual(duplicated.ok, true);
+  assert.notStrictEqual(duplicated.catalog.roles.role_youth_copy.id, 'role_youth');
+  assert.strictEqual(duplicated.catalog.roles.role_youth_copy.permissions.services, 'edit');
+  assert.strictEqual(duplicated.catalog.roles.role_youth_copy.predefined, false);
+  const bothHelpers = Model.resolveGrants(person(['role_youth', 'role_youth_copy']), duplicated.catalog);
+  assert.strictEqual(bothHelpers.levels.services, 'edit');
+
+  const rejected = Model.configureRole(duplicated.catalog, 'role_youth', { manageUsers: 'edit' }, {});
+  assert.strictEqual(rejected.ok, false);
+  const protectedRole = Model.validateRoleCatalog({
+    roles: { administrator: { id: 'administrator', name: 'Administrator', predefined: true, preset: '', permissions: {}, actions: {} } },
+    administratorUids: ['admin']
+  });
+  assert.strictEqual(protectedRole.ok, false);
+
+  const changed = Model.configureRole(catalog, 'membershipRecorder', { members: 'view' }, {});
+  const reset = Model.resetPredefinedRole(changed.catalog, 'membershipRecorder');
+  assert.strictEqual(reset.ok, true);
+  assert.strictEqual(reset.catalog.roles.membershipRecorder.id, 'membershipRecorder');
+  assert.strictEqual(reset.catalog.roles.membershipRecorder.permissions.members, 'edit');
+
+  const users = [
+    { uid: 'admin', status: 'approved', roles: ['administrator'], displayName: 'Admin' },
+    { uid: 'pat', status: 'approved', roles: ['viewer', 'role_youth'], displayName: 'Pat' }
+  ];
+  const blocked = Model.planRoleRemoval(duplicated.catalog, users, 'role_youth', {});
+  assert.strictEqual(blocked.ok, false);
+  assert.strictEqual(blocked.affected.length, 1);
+  const removed = Model.planRoleRemoval(duplicated.catalog, users, 'role_youth', {
+    pat: { mode: 'reassign', roles: ['viewer'] }
+  });
+  assert.strictEqual(removed.ok, true);
+  assert.ok(!removed.nextCatalog.roles.role_youth);
+  assert.deepStrictEqual(removed.userWrites, [{ uid: 'pat', roles: ['viewer'] }]);
+  const stillAssigned = Model.resolveGrants(person(['viewer', 'role_youth']), removed.nextCatalog);
+  assert.strictEqual(stillAssigned.levels.services, 'view');
+  assert.strictEqual(stillAssigned.levels.members, 'view');
+  const revokedOnly = Model.resolveGrants(person(['role_youth']), removed.nextCatalog);
+  assert.strictEqual(revokedOnly.levels.services, 'none');
+  const audit = Model.roleAuditEntry('admin', removed.audit.action, removed.audit, '2026-12-04T12:00:00.000Z');
+  assert.strictEqual(audit.actorUid, 'admin');
+  assert.strictEqual(audit.action, 'roles.remove');
+
+  const lockout = Model.reviewAdminChange(users, 'admin', 'disabled', []);
+  assert.strictEqual(lockout.ok, false);
+  const kept = Model.reviewAdminChange(users, 'pat', 'approved', ['viewer']);
+  assert.strictEqual(kept.ok, true);
+
+  assert.ok(Model.RULE_GET_DOCUMENTS.length <= 10);
+  assert.deepStrictEqual(Model.RULE_GET_DOCUMENTS, ['users/{uid}', 'roleCatalog/app']);
+  const rules = fs.readFileSync(path.join(__dirname, 'firestore.rules'), 'utf8');
+  assert.strictEqual(rules.includes('membershipRecorder'), false);
+  assert.strictEqual(rules.includes('serviceAttendanceRecorder'), false);
+  assert.strictEqual(rules.includes('boardMember'), false);
+  assert.strictEqual(rules.includes("'viewer'"), false);
+  assert.ok(rules.includes("'administrator'"));
+  assert.ok(rules.includes('roleCatalog/app'));
+  const executable = rules.replace(/\/\/.*$/gm, '');
+  const reads = (executable.match(/\b(?:get|exists)\(/g) || []).length;
+  assert.strictEqual(reads, 3);
+  const roundTrip = Model.toOfficialJson(Model.emptyShell());
+  assert.ok(roundTrip.members && roundTrip.services);
+});
+
 run('import is idempotent and verifies relationships', () => {
   const incoming = sample();
   incoming.members.push({ id: 'm1', firstName: 'Dup', lastName: 'Dup', name: 'Dup Dup' });

@@ -57,6 +57,325 @@
     'boardMinutes', 'settings'
   ];
 
+  const ADMINISTRATOR_ROLE_ID = 'administrator';
+  const ROLE_CATALOG_DOC = 'app';
+  const MAX_ROLES_PER_USER = 8;
+  const MAX_CATALOG_ROLES = 12;
+  const PERMISSION_AREAS = ['members', 'families', 'services', 'attendance', 'boardMinutes', 'legalRecords', 'reports'];
+  const ACTION_KEYS = ['memberImport', 'memberExport', 'backupExport', 'eligibleExport', 'officialImport'];
+  const LEVELS = ['none', 'view', 'edit'];
+  const RULE_GET_DOCUMENTS = ['users/{uid}', 'roleCatalog/app'];
+
+  function permissionLevels(partial) {
+    const levels = {};
+    for (const key of PERMISSION_AREAS) levels[key] = partial && LEVELS.includes(partial[key]) ? partial[key] : 'none';
+    return levels;
+  }
+
+  function permissionActions(partial) {
+    const actions = {};
+    for (const key of ACTION_KEYS) actions[key] = !!(partial && partial[key] === true);
+    return actions;
+  }
+
+  function definePreset(id, name, permissions, actions) {
+    return {
+      id,
+      name,
+      predefined: true,
+      preset: id,
+      permissions: permissionLevels(permissions),
+      actions: permissionActions(actions)
+    };
+  }
+
+  const PRESET_ROLES = [
+    definePreset('membershipRecorder', 'Membership Recorder', {
+      members: 'edit', families: 'edit', services: 'view', attendance: 'view', reports: 'view'
+    }, { memberImport: true, memberExport: true }),
+    definePreset('serviceRecorder', 'Service Recorder', {
+      members: 'view', families: 'view', services: 'edit', attendance: 'view', reports: 'view'
+    }, {}),
+    definePreset('attendanceRecorder', 'Attendance Recorder', {
+      members: 'view', families: 'view', services: 'view', attendance: 'edit', reports: 'view'
+    }, {}),
+    definePreset('serviceAttendanceRecorder', 'Service & Attendance Recorder', {
+      members: 'view', families: 'view', services: 'edit', attendance: 'edit', reports: 'view'
+    }, {}),
+    definePreset('boardMember', 'Church Board Member', {
+      members: 'view', families: 'view', services: 'view', attendance: 'view',
+      boardMinutes: 'edit', legalRecords: 'edit', reports: 'view'
+    }, { eligibleExport: true }),
+    definePreset('viewer', 'Viewer', {
+      members: 'view', families: 'view', services: 'view', attendance: 'view', reports: 'view'
+    }, {})
+  ];
+
+  function defaultRoleCatalog(options) {
+    const roles = {};
+    for (const role of PRESET_ROLES) roles[role.id] = clone(role);
+    return {
+      roles,
+      administratorUids: Array.isArray(options && options.administratorUids) ? options.administratorUids.slice() : [],
+      revision: 1
+    };
+  }
+
+  function levelRank(level) {
+    if (level === 'edit') return 2;
+    if (level === 'view') return 1;
+    return 0;
+  }
+
+  function higherLevel(left, right) {
+    return levelRank(left) >= levelRank(right) ? left : right;
+  }
+
+  function emptyGrants() {
+    return { levels: permissionLevels({}), actions: permissionActions({}) };
+  }
+
+  function roleById(catalog, roleId) {
+    const roles = catalog && catalog.roles;
+    if (!roles || !Object.prototype.hasOwnProperty.call(roles, roleId)) return null;
+    return roles[roleId];
+  }
+
+  /**
+   * Combine every assigned role by looking it up in the catalog.
+   * Role ids are never compared with a fixed recorder list here.
+   * Unknown ids grant nothing, so deleting a role revokes it immediately.
+   */
+  function resolveGrants(user, catalog) {
+    const grants = emptyGrants();
+    if (!userIsApproved(user) || isAdmin(user)) return grants;
+    const source = catalog || defaultRoleCatalog();
+    for (const roleId of user.roles) {
+      if (roleId === ADMINISTRATOR_ROLE_ID) continue;
+      const role = roleById(source, roleId);
+      if (!role) continue;
+      const levels = permissionLevels(role.permissions);
+      const actions = permissionActions(role.actions);
+      for (const key of PERMISSION_AREAS) grants.levels[key] = higherLevel(grants.levels[key], levels[key]);
+      for (const key of ACTION_KEYS) grants.actions[key] = grants.actions[key] || actions[key];
+    }
+    return grants;
+  }
+
+  function catalogFor(user, catalog) {
+    return catalog || defaultRoleCatalog();
+  }
+
+  function hasLevel(user, catalog, key, minimum) {
+    if (!userIsApproved(user)) return false;
+    if (isAdmin(user)) return true;
+    return levelRank(resolveGrants(user, catalog).levels[key]) >= levelRank(minimum);
+  }
+
+  function hasAction(user, catalog, key) {
+    if (!userIsApproved(user)) return false;
+    if (isAdmin(user)) return true;
+    return resolveGrants(user, catalog).actions[key] === true;
+  }
+
+  function validRoleId(roleId) {
+    return typeof roleId === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,40}$/.test(roleId) && roleId !== ADMINISTRATOR_ROLE_ID;
+  }
+
+  function validateRoleRecord(role) {
+    const errors = [];
+    if (!role || typeof role !== 'object') return ['Role is missing'];
+    if (!validRoleId(role.id)) errors.push('Role id must stay a permanent id other than administrator');
+    if (typeof role.name !== 'string' || !role.name.trim() || role.name.trim().length > 80) errors.push('Role name is required');
+    if (typeof role.predefined !== 'boolean') errors.push('Predefined must be true or false');
+    if (role.preset != null && typeof role.preset !== 'string') errors.push('Preset must be text');
+    const levels = role.permissions || {};
+    const actions = role.actions || {};
+    if (Object.keys(levels).some((key) => !PERMISSION_AREAS.includes(key))) errors.push('Unknown permission');
+    if (Object.keys(actions).some((key) => !ACTION_KEYS.includes(key))) errors.push('Unknown action');
+    for (const key of PERMISSION_AREAS) {
+      if (levels[key] != null && !LEVELS.includes(levels[key])) errors.push('Permission must be none, view, or edit');
+    }
+    for (const key of ACTION_KEYS) {
+      if (actions[key] != null && typeof actions[key] !== 'boolean') errors.push('Action grants must be true or false');
+    }
+    return errors;
+  }
+
+  function validateRoleCatalog(catalog, options) {
+    const errors = [];
+    if (!catalog || typeof catalog !== 'object' || !catalog.roles || typeof catalog.roles !== 'object' || Array.isArray(catalog.roles)) {
+      return { ok: false, errors: ['Role catalog is missing'], catalog: null };
+    }
+    const ids = Object.keys(catalog.roles);
+    if (ids.length > MAX_CATALOG_ROLES) errors.push('Too many roles');
+    if (ids.includes(ADMINISTRATOR_ROLE_ID)) errors.push('Administrator is permanent and is not stored as a configurable role');
+    for (const id of ids) {
+      const role = catalog.roles[id];
+      if (!role || role.id !== id) errors.push('Role id ' + id + ' does not match its record');
+      errors.push(...validateRoleRecord(role));
+    }
+    const adminUids = catalog.administratorUids || [];
+    if (!Array.isArray(adminUids) || adminUids.some((uid) => typeof uid !== 'string' || !uid)) errors.push('Administrator list is invalid');
+    if (options && options.forWrite && adminUids.length < 1) errors.push('Keep at least one administrator');
+    const normalized = {
+      roles: {},
+      administratorUids: adminUids.slice(),
+      revision: Number(catalog.revision) || 1
+    };
+    for (const id of ids) {
+      const role = catalog.roles[id];
+      normalized.roles[id] = {
+        id,
+        name: String(role.name || '').trim(),
+        predefined: role.predefined === true,
+        preset: typeof role.preset === 'string' ? role.preset : '',
+        permissions: permissionLevels(role.permissions),
+        actions: permissionActions(role.actions)
+      };
+    }
+    return { ok: errors.length === 0, errors, catalog: errors.length ? null : normalized };
+  }
+
+  function normalizeRoleCatalog(raw) {
+    const check = validateRoleCatalog(raw);
+    return check.ok ? check.catalog : null;
+  }
+
+  function nextRoleId(preferred) {
+    if (preferred && validRoleId(preferred)) return preferred;
+    return 'role_' + Math.random().toString(36).slice(2, 8) + Date.now().toString(36);
+  }
+
+  function withRole(catalog, role) {
+    const next = clone(catalog);
+    next.roles[role.id] = role;
+    return validateRoleCatalog(next);
+  }
+
+  function createCustomRole(catalog, name, id) {
+    const roleId = nextRoleId(id);
+    return withRole(catalog, {
+      id: roleId,
+      name: String(name || 'New role').trim() || 'New role',
+      predefined: false,
+      preset: '',
+      permissions: permissionLevels({}),
+      actions: permissionActions({})
+    });
+  }
+
+  function renameRole(catalog, roleId, name) {
+    const role = roleById(catalog, roleId);
+    if (!role) return { ok: false, errors: ['Role not found'], catalog: null };
+    const next = clone(role);
+    next.name = String(name || '').trim();
+    return withRole(catalog, next);
+  }
+
+  function duplicateRole(catalog, roleId, id) {
+    const role = roleById(catalog, roleId);
+    if (!role) return { ok: false, errors: ['Role not found'], catalog: null };
+    const copy = clone(role);
+    copy.id = nextRoleId(id);
+    copy.name = ('Copy of ' + role.name).slice(0, 80);
+    copy.predefined = false;
+    copy.preset = '';
+    return withRole(catalog, copy);
+  }
+
+  function configureRole(catalog, roleId, permissions, actions) {
+    const role = roleById(catalog, roleId);
+    if (!role) return { ok: false, errors: ['Role not found'], catalog: null };
+    const next = clone(role);
+    next.permissions = permissions || {};
+    next.actions = actions || {};
+    return withRole(catalog, next);
+  }
+
+  function resetPredefinedRole(catalog, roleId) {
+    const role = roleById(catalog, roleId);
+    const template = PRESET_ROLES.find((item) => item.id === (role && role.preset));
+    if (!role || !role.predefined || !template) return { ok: false, errors: ['Only a predefined role can be reset'], catalog: null };
+    const next = clone(role);
+    next.permissions = clone(template.permissions);
+    next.actions = clone(template.actions);
+    return withRole(catalog, next);
+  }
+
+  function usersWithRole(users, roleId) {
+    return (users || []).filter((person) => person && Array.isArray(person.roles) && person.roles.includes(roleId));
+  }
+
+  function approvedAdministrators(users) {
+    return (users || []).filter((person) => person && person.status === 'approved' && Array.isArray(person.roles) && person.roles.includes(ADMINISTRATOR_ROLE_ID));
+  }
+
+  function reviewAdminChange(users, uid, status, roles) {
+    const nextUsers = (users || []).map((person) => person.uid === uid ? Object.assign({}, person, { status, roles }) : person);
+    if (approvedAdministrators(nextUsers).length < 1) {
+      return { ok: false, error: 'The last administrator cannot be removed or disabled.' };
+    }
+    return { ok: true, administratorUids: approvedAdministrators(nextUsers).map((person) => person.uid) };
+  }
+
+  function planRoleRemoval(catalog, users, roleId, decisions) {
+    const errors = [];
+    if (roleId === ADMINISTRATOR_ROLE_ID || !roleById(catalog, roleId)) errors.push('That role cannot be removed');
+    const affected = usersWithRole(users, roleId);
+    const userWrites = [];
+    const nextUsers = (users || []).map((person) => Object.assign({}, person, { roles: (person.roles || []).slice() }));
+    for (const person of affected) {
+      const decision = decisions && decisions[person.uid];
+      if (!decision || (decision.mode !== 'remove' && decision.mode !== 'reassign')) {
+        errors.push((person.displayName || person.email || person.uid) + ' needs reassignment or removal');
+        continue;
+      }
+      let roles;
+      if (decision.mode === 'remove') roles = (person.roles || []).filter((id) => id !== roleId);
+      else roles = Array.isArray(decision.roles) ? decision.roles.slice() : [];
+      if (roles.includes(roleId)) errors.push('Reassignment still includes the removed role');
+      if (roles.length > MAX_ROLES_PER_USER) errors.push('A person can have at most ' + MAX_ROLES_PER_USER + ' roles');
+      const unknown = roles.filter((id) => id !== ADMINISTRATOR_ROLE_ID && !roleById(catalog, id));
+      if (unknown.length) errors.push('Reassignment uses a role that does not exist');
+      userWrites.push({ uid: person.uid, roles });
+      const target = nextUsers.find((item) => item.uid === person.uid);
+      if (target) target.roles = roles;
+    }
+    if (approvedAdministrators(nextUsers).length < 1) errors.push('The last administrator cannot be removed or disabled.');
+    const nextCatalog = clone(catalog);
+    if (nextCatalog.roles) delete nextCatalog.roles[roleId];
+    const checked = errors.length ? { ok: false, errors, catalog: null } : validateRoleCatalog(nextCatalog);
+    return {
+      ok: checked.ok === true && errors.length === 0,
+      errors: errors.concat(checked.errors || []),
+      nextCatalog: checked.catalog,
+      userWrites,
+      affected: affected.map((person) => ({
+        uid: person.uid,
+        email: person.email || '',
+        displayName: person.displayName || '',
+        roles: (person.roles || []).slice()
+      })),
+      audit: {
+        action: 'roles.remove',
+        roleId,
+        affectedUids: affected.map((person) => person.uid),
+        decisions: decisions || {}
+      }
+    };
+  }
+
+  function roleAuditEntry(actorUid, action, details, now) {
+    return {
+      actorUid,
+      action,
+      at: now,
+      area: 'roles',
+      details: details || {}
+    };
+  }
+
   const META_KEYS = new Set([
     'revision', 'createdBy', 'updatedBy', 'archived', 'archivedAt', 'archivedBy'
   ]);
@@ -1021,42 +1340,59 @@
     return !!(user && user.status === 'approved' && Array.isArray(user.roles));
   }
 
-  function canRead(user, collection) {
+  function canRead(user, collection, catalog) {
     if (!user || !user.uid) return false;
-    if (collection === 'users') return userIsApproved(user) ? isAdmin(user) : false;
-    if (collection === 'auditLogs') return isAdmin(user);
-    if (collection === 'self') return !!user.uid;
+    if (collection === 'self' || collection === 'roleCatalog') return collection === 'self' ? true : userIsApproved(user);
+    if (collection === 'users' || collection === 'auditLogs' || collection === 'settings') return isAdmin(user);
     if (!userIsApproved(user)) return false;
-    return READ_COLLECTIONS.includes(collection);
+    if (collection === 'members') return hasLevel(user, catalog, 'members', 'view');
+    if (collection === 'families' || collection === 'familyMembers') {
+      return hasLevel(user, catalog, 'families', 'view') || hasLevel(user, catalog, 'members', 'view');
+    }
+    if (collection === 'services') return hasLevel(user, catalog, 'services', 'view');
+    if (collection === 'attendance') return hasLevel(user, catalog, 'attendance', 'view');
+    if (collection === 'boardMinutes') return hasLevel(user, catalog, 'boardMinutes', 'view');
+    return false;
   }
 
   function canReadOwnProfile(user) {
     return !!(user && user.uid);
   }
 
-  function canWrite(user, collection) {
+  function canWrite(user, collection, catalog) {
     if (!userIsApproved(user)) return false;
-    if (isAdmin(user)) return collection !== 'auditLogs';
-    if (collection === 'auditLogs' || collection === 'users' || collection === 'settings' || collection === 'boardMinutes' || collection === 'migration') {
-      return false;
-    }
-    const allowed = WRITE_ROLES[collection] || [];
-    return allowed.some((role) => user.roles.includes(role));
+    if (collection === 'auditLogs') return false;
+    if (isAdmin(user)) return true;
+    if (collection === 'users' || collection === 'settings' || collection === 'roleCatalog') return false;
+    if (collection === 'members') return hasLevel(user, catalog, 'members', 'edit');
+    if (collection === 'families' || collection === 'familyMembers') return hasLevel(user, catalog, 'families', 'edit');
+    if (collection === 'services') return hasLevel(user, catalog, 'services', 'edit');
+    if (collection === 'attendance') return hasLevel(user, catalog, 'attendance', 'edit');
+    if (collection === 'boardMinutes') return hasLevel(user, catalog, 'boardMinutes', 'edit');
+    if (collection === 'migration') return hasAction(user, catalog, 'officialImport');
+    return false;
   }
 
   function canAppendAudit(user) {
     return userIsApproved(user);
   }
 
-  function canWriteFields(user, collection, fields) {
+  function isLegalField(field) {
+    return field === 'corporateVoting' || String(field).startsWith('corporateVoting.');
+  }
+
+  function canWriteFields(user, collection, fields, catalog) {
     if (collection === 'auditLogs') return canAppendAudit(user);
-    if (!canWrite(user, collection)) return false;
-    if (collection === 'members' && !isAdmin(user)) {
-      for (const field of fields || []) {
-        if (field === 'corporateVoting' || String(field).startsWith('corporateVoting.')) return false;
-      }
+    const list = fields || [];
+    if (collection === 'members') {
+      const legal = list.filter((field) => isLegalField(field));
+      const rest = list.filter((field) => !isLegalField(field));
+      if (legal.length && !hasLevel(user, catalog, 'legalRecords', 'edit')) return false;
+      if (rest.length && !canWrite(user, collection, catalog)) return false;
+      if (!legal.length && !rest.length) return canWrite(user, collection, catalog);
+      return true;
     }
-    return true;
+    return canWrite(user, collection, catalog);
   }
 
   function deniedOps(user, ops) {
@@ -1066,50 +1402,72 @@
   function blankUiAccess() {
     return {
       viewRecords: false,
+      viewServices: false,
+      viewMembers: false,
+      viewAttendance: false,
+      viewReports: false,
       editMembers: false,
       editServices: false,
       editFamilies: false,
       recordAttendance: false,
       showSettings: false,
       legalRecords: false,
+      legalEdit: false,
       backupExport: false,
       memberExport: false,
       memberImport: false,
+      eligibleExport: false,
       quickAdd: false,
       retrySave: false
     };
   }
 
   /**
-   * What the signed-in person may see or operate. Multiple roles combine.
-   * Administrators keep every assigned capability. Hiding a control is not
-   * the security boundary; Firestore rules still have to allow the read or write.
+   * What the signed-in person may see or operate. Multiple roles combine
+   * through the role catalog. Administrators keep full access. Hiding a
+   * control is not the security boundary.
    */
-  function uiAccess(user) {
+  function uiAccess(user, catalog) {
     if (!userIsApproved(user)) return blankUiAccess();
     const admin = isAdmin(user);
-    const editMembers = canWrite(user, 'members');
-    const editServices = canWrite(user, 'services');
-    const editFamilies = canWrite(user, 'families');
-    const recordAttendance = canWrite(user, 'attendance');
+    const viewServices = hasLevel(user, catalog, 'services', 'view');
+    const viewMembers = hasLevel(user, catalog, 'members', 'view');
+    const viewAttendance = hasLevel(user, catalog, 'attendance', 'view');
+    const viewReports = hasLevel(user, catalog, 'reports', 'view');
+    const editMembers = hasLevel(user, catalog, 'members', 'edit');
+    const editServices = hasLevel(user, catalog, 'services', 'edit');
+    const editFamilies = hasLevel(user, catalog, 'families', 'edit');
+    const recordAttendance = hasLevel(user, catalog, 'attendance', 'edit');
+    const legalEdit = hasLevel(user, catalog, 'legalRecords', 'edit');
+    const legalRecords = hasLevel(user, catalog, 'legalRecords', 'view');
     return {
-      viewRecords: true,
+      viewRecords: admin || viewServices || viewMembers || viewAttendance || viewReports,
+      viewServices,
+      viewMembers,
+      viewAttendance,
+      viewReports,
       editMembers,
       editServices,
       editFamilies,
       recordAttendance,
       showSettings: admin,
-      legalRecords: admin,
-      backupExport: admin,
-      memberExport: editMembers,
-      memberImport: editMembers,
+      legalRecords,
+      legalEdit,
+      backupExport: hasAction(user, catalog, 'backupExport'),
+      memberExport: hasAction(user, catalog, 'memberExport'),
+      memberImport: hasAction(user, catalog, 'memberImport'),
+      eligibleExport: hasAction(user, catalog, 'eligibleExport'),
       quickAdd: editMembers || editServices,
-      retrySave: admin || editMembers || editServices || recordAttendance
+      retrySave: admin || editMembers || editServices || recordAttendance || hasLevel(user, catalog, 'boardMinutes', 'edit') || hasLevel(user, catalog, 'families', 'edit')
     };
   }
 
   function normalizeUser(raw, auth) {
-    const roles = Array.isArray(raw && raw.roles) ? raw.roles.filter((role) => ROLE_LIST.includes(role)) : [];
+    const roles = [];
+    for (const role of (raw && Array.isArray(raw.roles) ? raw.roles : [])) {
+      const id = typeof role === 'string' ? role.trim() : '';
+      if ((id === ADMINISTRATOR_ROLE_ID || validRoleId(id)) && !roles.includes(id)) roles.push(id);
+    }
     return {
       uid: (auth && auth.uid) || (raw && raw.uid) || '',
       email: (raw && raw.email) || (auth && auth.email) || '',
@@ -1457,6 +1815,23 @@
     SETTINGS_DOC_ID,
     ROLES,
     ROLE_LIST,
+    ADMINISTRATOR_ROLE_ID,
+    PERMISSION_AREAS,
+    ACTION_KEYS,
+    RULE_GET_DOCUMENTS,
+    defaultRoleCatalog,
+    normalizeRoleCatalog,
+    validateRoleCatalog,
+    resolveGrants,
+    createCustomRole,
+    renameRole,
+    duplicateRole,
+    configureRole,
+    resetPredefinedRole,
+    planRoleRemoval,
+    reviewAdminChange,
+    usersWithRole,
+    roleAuditEntry,
     SPARK_DAILY,
     FIRESTORE_REGION,
     FIRESTORE_REGION_LABEL,

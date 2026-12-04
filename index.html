@@ -433,7 +433,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.4</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.5</div>
         </div>
       </div>
       <div class="app-header-actions">
@@ -485,10 +485,10 @@
         <div class="rounded-2xl border bg-white p-4 min-w-0 overflow-hidden">
           <div class="tab-bar justify-between gap-3">
             <div class="tab-bar-scroll">
-              <button class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="services" aria-selected="true">Services</button>
-              <button class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="members">Members</button>
-              <button class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="attendance">Attendance</button>
-              <button class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="reports">Reports</button>
+              <button id="tabServices" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="services" aria-selected="true">Services</button>
+              <button id="tabMembers" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="members">Members</button>
+              <button id="tabAttendance" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="attendance">Attendance</button>
+              <button id="tabReports" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="reports">Reports</button>
               <button id="tabSettings" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="settings">Settings</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
@@ -762,6 +762,8 @@
                   <div>Session usage: <span id="cloudUsageLine" class="mono">—</span></div>
                 </div>
               </div>
+
+              <div id="rolesPermissionsPanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0"></div>
 
               <div id="cloudUsersPanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
                 <h3 class="font-semibold">Authorized users</h3>
@@ -1885,7 +1887,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-04.4';
+    const APP_BUILD = '2026-12-04.5';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
