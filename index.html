@@ -8,7 +8,7 @@
   <meta http-equiv="Expires" content="0" />
   <title>Church Service & Membership Recorder</title>
   <!-- V2 design tokens and shared components. Loaded first so its cascade layers rank below Tailwind utilities. -->
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-04.10" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-04.11" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -425,7 +425,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo" width="48" height="48" />
         <div class="tjc-brand-text">
           <h1 class="tjc-app-name">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.10</div>
+          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.11</div>
         </div>
       </div>
       <div class="tjc-header-tools">
@@ -468,13 +468,14 @@
   <nav class="no-print tjc-nav" aria-label="Main navigation">
     <div class="tjc-nav-bar">
       <div class="tjc-nav-list" role="tablist" aria-label="Application sections">
-        <button id="tabServices" class="tab-btn tjc-tab" role="tab" data-tab="services" aria-selected="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 10h17"/></svg>Services</button>
+        <button id="tabOverview" class="tab-btn tjc-tab" role="tab" data-tab="overview" aria-selected="true"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="8" rx="2"/><rect x="13.5" y="3.5" width="7" height="5" rx="2"/><rect x="13.5" y="11.5" width="7" height="9" rx="2"/><rect x="3.5" y="14.5" width="7" height="6" rx="2"/></svg>Overview</button>
+        <button id="tabServices" class="tab-btn tjc-tab" role="tab" data-tab="services" aria-selected="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 10h17"/></svg>Services</button>
         <button id="tabMembers" class="tab-btn tjc-tab" role="tab" data-tab="members"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.5" r="3.25"/><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5.6a3.1 3.1 0 0 1 0 5.8M18 14.4c1.9.7 3 2.4 3 5.1"/></svg>Members</button>
         <button id="tabAttendance" class="tab-btn tjc-tab" role="tab" data-tab="attendance"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v.5"/><path d="m9 13 2.2 2.2L15.5 11"/></svg>Attendance</button>
         <button id="tabReports" class="tab-btn tjc-tab" role="tab" data-tab="reports"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16"/><path d="M8.5 16v-4M12.5 16V8M16.5 16v-6"/></svg>Reports</button>
         <button id="tabSettings" class="tab-btn tjc-tab" role="tab" data-tab="settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Settings</button>
       </div>
-      <button id="btnQuickAdd" class="btn btn-primary"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Quick Add</button>
+      <button id="btnQuickAdd" class="hidden btn btn-primary" aria-label="Quick Add" title="Quick Add"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span class="qa-long">Quick&nbsp;</span>Add</button>
     </div>
   </nav>
 
@@ -494,34 +495,65 @@
 
   <main class="mx-auto max-w-7xl px-4 py-6">
     <section class="grid gap-4 md:grid-cols-12">
-      <div id="mainPanel" class="md:col-span-8 min-w-0">
-        <div class="rounded-2xl border bg-white p-4 min-w-0 overflow-hidden">
+      <div id="mainPanel" class="md:col-span-12 min-w-0">
+        <!-- OVERVIEW: role-aware dashboard. Rendered by renderOverview(); it only shows what the signed-in roles may read. -->
+        <div id="tab-overview" class="ov no-print">
+          <div class="ov-head">
+            <div class="ov-heading">
+              <h2 class="ov-title">Overview</h2>
+              <p id="overviewSubtitle" class="ov-subtitle"></p>
+            </div>
+            <div id="overviewActions" class="ov-actions"></div>
+          </div>
+          <div id="overviewPeriodBar" class="ov-period hidden">
+            <label class="ov-period-label" for="overviewPeriod">Reporting period</label>
+            <select id="overviewPeriod" class="select ov-period-select" aria-describedby="overviewPeriodRange">
+              <option value="month">This month</option>
+              <option value="last30">Last 30 days</option>
+              <option value="last90">Last 90 days</option>
+              <option value="year">This year</option>
+              <option value="all">All time</option>
+            </select>
+            <span id="overviewPeriodRange" class="ov-period-range"></span>
+            <span class="ov-period-scope">Applies to service statistics only.</span>
+          </div>
+          <div id="overviewKpis" class="ov-kpis"></div>
+          <div id="overviewBody" class="ov-grid"></div>
+        </div>
+        <div id="mainCard" class="hidden rounded-2xl border bg-white p-4 min-w-0 overflow-hidden">
           <!-- SERVICES TAB -->
-          <div id="tab-services" class="mt-4">
-            <div class="flex flex-wrap items-center justify-between gap-3">
-              <h2 class="text-base font-semibold">Service Records</h2>
-              <div class="responsive-actions">
-                <select id="serviceFilterType" class="min-w-0 max-w-full rounded-xl border px-3 py-2 text-sm">
+          <div id="tab-services" class="svc-records hidden">
+            <h2 class="svc-heading">Service Records</h2>
+            <div class="svc-filters">
+              <div class="field">
+                <label class="field-label" for="serviceFilterType">Service type</label>
+                <select id="serviceFilterType" class="select">
                   <option value="">All types</option>
                 </select>
-                <input id="serviceFrom" type="date" class="min-w-0 max-w-full rounded-xl border px-3 py-2 text-sm" />
-                <input id="serviceTo" type="date" class="min-w-0 max-w-full rounded-xl border px-3 py-2 text-sm" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="serviceFrom">From</label>
+                <input id="serviceFrom" type="date" class="input" />
+              </div>
+              <div class="field">
+                <label class="field-label" for="serviceTo">To</label>
+                <input id="serviceTo" type="date" class="input" />
               </div>
             </div>
 
             <div class="mt-3 table-scroll">
-              <table class="min-w-full text-sm">
-                <thead class="bg-slate-100 text-slate-700">
+              <table class="svc-table min-w-full text-sm">
+                <thead>
                   <tr>
-                    <th class="px-3 py-2 text-left">Date / Time</th>
-                    <th class="px-3 py-2 text-left">Type</th>
-                    <th class="px-3 py-2 text-left">Theme/Topic</th>
-                    <th class="px-3 py-2 text-left">Speaker</th>
-                    <th class="px-3 py-2 text-left">Notes</th>
-                    <th class="px-3 py-2 text-right no-print">Actions</th>
+                    <th class="text-left">Date / Time</th>
+                    <th class="text-left">Type</th>
+                    <th class="text-left">Theme/Topic</th>
+                    <th class="text-left">Speaker</th>
+                    <th class="text-left">Notes</th>
+                    <th class="text-right no-print">Actions</th>
                   </tr>
                 </thead>
-                <tbody id="serviceTbody" class="divide-y"></tbody>
+                <tbody id="serviceTbody"></tbody>
               </table>
             </div>
           </div>
@@ -899,78 +931,78 @@
         </div>
       </div>
 
-      <aside id="sidePanel" class="md:col-span-4 min-w-0">
+      <aside id="sidePanel" class="hidden md:col-span-4 min-w-0">
         <div class="rounded-2xl border bg-white p-4 min-w-0 overflow-hidden">
           <div class="flex items-center justify-between">
-            <h2 id="formTitle" class="text-base font-semibold">Add Service</h2>
-            <button id="btnCancelEdit" class="hidden rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Cancel</button>
+            <h2 id="formTitle" class="svc-heading">Add Service</h2>
+            <button id="btnCancelEdit" class="hidden btn btn-secondary btn-sm">Cancel</button>
           </div>
 
           <!-- SERVICE FORM -->
-          <form id="serviceForm" class="mt-3 grid gap-3 min-w-0">
+          <div class="svc-form-box">
+          <form id="serviceForm" class="svc-form min-w-0">
             <input type="hidden" id="serviceId" />
-            <div class="form-row">
-              <div class="grid gap-2 min-w-0">
-                <label class="text-sm text-slate-600">Date</label>
-                <input id="serviceDate" type="date" required class="rounded-xl border px-3 py-2 text-sm" />
+            <div class="field svc-half">
+              <label class="field-label" for="serviceDate">Date</label>
+              <input id="serviceDate" type="date" required class="input" />
+            </div>
+            <div class="field svc-half">
+              <label class="field-label" for="serviceStartTime">Start time <span class="field-optional">(optional)</span></label>
+              <input id="serviceStartTime" type="time" class="input" title="Local service start time used for ordering" />
+            </div>
+            <div class="field svc-half-wide">
+              <div class="svc-label-row">
+                <label class="field-label" for="serviceType">Service type</label>
+                <button type="button" id="btnManageTypes" class="no-print svc-link">Manage</button>
               </div>
-              <div class="grid gap-2 min-w-0">
-                <label class="text-sm text-slate-600">Start time <span class="text-slate-400 font-normal">(optional)</span></label>
-                <input id="serviceStartTime" type="time" class="rounded-xl border px-3 py-2 text-sm" title="Local service start time used for ordering" />
-              </div>
+              <select id="serviceType" required class="select"></select>
             </div>
-            <div class="grid gap-2 min-w-0">
-              <div class="flex items-center justify-between gap-2">
-                <label class="text-sm text-slate-600">Service Type</label>
-                <button type="button" id="btnManageTypes" class="no-print text-xs text-slate-500 hover:text-slate-900 underline">Manage</button>
-              </div>
-              <select id="serviceType" required class="rounded-xl border px-3 py-2 text-sm"></select>
+            <div class="field svc-half-wide">
+              <label class="field-label" for="serviceMinister">Speaker</label>
+              <input id="serviceMinister" type="text" class="input" placeholder="e.g., Pr. Barry, Dn. Scott" />
             </div>
-            <div class="grid gap-2 min-w-0">
-              <label class="text-sm text-slate-600">Theme/Topic</label>
-              <input id="serviceTitle" type="text" class="rounded-xl border px-3 py-2 text-sm" placeholder="e.g., Faith & Hope" />
+            <div class="field svc-full">
+              <label class="field-label" for="serviceTitle">Theme/Topic</label>
+              <input id="serviceTitle" type="text" class="input" placeholder="e.g., Faith & Hope" />
             </div>
-            <div class="grid gap-2 min-w-0">
-              <label class="text-sm text-slate-600">Speaker</label>
-              <input id="serviceMinister" type="text" class="rounded-xl border px-3 py-2 text-sm" placeholder="e.g., Pr. Barry, Dn. Scott" />
-            </div>
-            <div id="esscFields" class="hidden grid gap-3 min-w-0 rounded-xl border border-slate-200 bg-slate-50 p-3">
-              <div class="text-sm font-semibold text-slate-700">ESSC Details</div>
-              <div class="form-row">
-                <div class="grid gap-2 min-w-0">
-                  <label class="text-sm text-slate-600">Date From</label>
-                  <input id="serviceEsscDateFrom" type="date" class="rounded-xl border px-3 py-2 text-sm bg-white" />
+            <div id="esscFields" class="hidden grid svc-essc svc-full min-w-0">
+              <div class="svc-essc-title">ESSC Details</div>
+              <div class="svc-essc-dates">
+                <div class="field">
+                  <label class="field-label" for="serviceEsscDateFrom">Date From</label>
+                  <input id="serviceEsscDateFrom" type="date" class="input" />
                 </div>
-                <div class="grid gap-2 min-w-0">
-                  <label class="text-sm text-slate-600">Date To</label>
-                  <input id="serviceEsscDateTo" type="date" class="rounded-xl border px-3 py-2 text-sm bg-white" />
+                <div class="field">
+                  <label class="field-label" for="serviceEsscDateTo">Date To</label>
+                  <input id="serviceEsscDateTo" type="date" class="input" />
                 </div>
               </div>
-              <div class="form-row">
-                <div class="grid gap-2 min-w-0">
-                  <label class="text-sm text-slate-600">Newly Baptized</label>
-                  <input id="serviceEsscBaptized" type="number" min="0" step="1" class="rounded-xl border px-3 py-2 text-sm bg-white" placeholder="0" />
+              <div class="svc-essc-counts">
+                <div class="field">
+                  <label class="field-label" for="serviceEsscBaptized">Newly Baptized</label>
+                  <input id="serviceEsscBaptized" type="number" inputmode="numeric" min="0" step="1" class="input" placeholder="0" />
                 </div>
-                <div class="grid gap-2 min-w-0">
-                  <label class="text-sm text-slate-600">Receiving Holy Spirit</label>
-                  <input id="serviceEsscHolySpirit" type="number" min="0" step="1" class="rounded-xl border px-3 py-2 text-sm bg-white" placeholder="0" />
+                <div class="field">
+                  <label class="field-label" for="serviceEsscHolySpirit">Receiving Holy Spirit</label>
+                  <input id="serviceEsscHolySpirit" type="number" inputmode="numeric" min="0" step="1" class="input" placeholder="0" />
+                </div>
+                <div class="field">
+                  <label class="field-label" for="serviceEsscCommunion">Holy Communion Partakers</label>
+                  <input id="serviceEsscCommunion" type="number" inputmode="numeric" min="0" step="1" class="input" placeholder="0" />
                 </div>
               </div>
-              <div class="grid gap-2 min-w-0">
-                <label class="text-sm text-slate-600">Holy Communion Partakers</label>
-                <input id="serviceEsscCommunion" type="number" min="0" step="1" class="rounded-xl border px-3 py-2 text-sm bg-white" placeholder="0" />
-              </div>
             </div>
-            <div class="grid gap-2 min-w-0">
-              <label class="text-sm text-slate-600">Notes</label>
-              <textarea id="serviceNotes" rows="3" class="rounded-xl border px-3 py-2 text-sm" placeholder="Any notes…"></textarea>
+            <div class="field svc-full">
+              <label class="field-label" for="serviceNotes">Notes</label>
+              <textarea id="serviceNotes" rows="3" class="input svc-textarea" placeholder="Any notes…"></textarea>
             </div>
-            <div class="flex flex-wrap gap-2 pt-1">
-              <button class="flex-1 min-w-[8rem] rounded-xl bg-emerald-600 text-white px-3 py-2 text-sm hover:bg-emerald-700" type="submit">Save Service</button>
-              <button id="btnClearServiceForm" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50" type="button">Clear</button>
-              <button id="btnDeleteService" type="button" class="hidden rounded-xl border border-rose-300 text-rose-700 px-3 py-2 text-sm hover:bg-rose-50">Delete</button>
+            <div class="svc-actions svc-full">
+              <button class="btn btn-primary svc-save" type="submit">Save Service</button>
+              <button id="btnClearServiceForm" class="btn btn-secondary" type="button">Clear</button>
+              <button id="btnDeleteService" type="button" class="hidden btn btn-danger">Delete</button>
             </div>
           </form>
+          </div>
 
           <!-- MEMBER WORKSPACE: Edit Member + Family View side by side -->
           <div id="memberWorkspace" class="mt-3 hidden min-w-0">
@@ -1768,6 +1800,7 @@
     // Elements
     const tabs = Array.from(document.querySelectorAll('.tab-btn'));
     const tabPanels = {
+      overview: document.getElementById('tab-overview'),
       services: document.getElementById('tab-services'),
       members: document.getElementById('tab-members'),
       attendance: document.getElementById('tab-attendance'),
@@ -1887,7 +1920,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-04.10';
+    const APP_BUILD = '2026-12-04.11';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -2578,6 +2611,8 @@
       document.body.classList.toggle('members-layout', tab === 'members');
       tabs.forEach(b => b.setAttribute('aria-selected', b.dataset.tab === tab ? 'true' : 'false'));
       Object.entries(tabPanels).forEach(([k, el]) => el.classList.toggle('hidden', k !== tab));
+      // The Overview has its own surfaces, so the shared white card around the other screens is hidden for it.
+      document.getElementById('mainCard')?.classList.toggle('hidden', tab === 'overview');
 
       const memberWorkspace = document.getElementById('memberWorkspace');
       const memberFormHeading = document.getElementById('memberFormHeading');
@@ -2801,7 +2836,7 @@
     });
 
     function activeTab(){
-      return tabs.find(b => b.getAttribute('aria-selected') === 'true')?.dataset.tab || 'services';
+      return tabs.find(b => b.getAttribute('aria-selected') === 'true')?.dataset.tab || 'overview';
     }
 
     function normalize(s){
@@ -3224,21 +3259,21 @@
       rows = rows.filter(s => (!type || s.type === type) && inDateRange(s.date, from, to) && serviceMatches(s, q));
 
       if(rows.length === 0){
-        serviceTbody.innerHTML = `<tr><td class="px-3 py-6 text-center text-slate-500" colspan="6">No service records found.</td></tr>`;
+        serviceTbody.innerHTML = `<tr><td class="svc-empty" colspan="6">No service records found.</td></tr>`;
         return;
       }
 
       serviceTbody.innerHTML = rows.map(s => {
         const when = formatServiceDateTimeDisplay(s);
         return `
-          <tr class="hover:bg-slate-50">
-            <td class="px-3 py-2 whitespace-nowrap mono">${esc(when)}</td>
-            <td class="px-3 py-2">${esc(s.type||'')}</td>
-            <td class="px-3 py-2">${esc(s.title||'')}</td>
-            <td class="px-3 py-2">${esc(s.minister||'')}</td>
-            <td class="px-3 py-2 max-w-[22rem] truncate" title="${esc(s.notes||'')}">${esc(s.notes||'')}</td>
-            <td class="px-3 py-2 text-right no-print whitespace-nowrap">
-              <button class="rounded-lg border px-2 py-1 text-xs hover:bg-white" data-edit-service="${esc(s.id)}">Edit</button>
+          <tr>
+            <td class="whitespace-nowrap mono">${esc(when)}</td>
+            <td>${esc(s.type||'')}</td>
+            <td>${esc(s.title||'')}</td>
+            <td>${esc(s.minister||'')}</td>
+            <td class="svc-notes" title="${esc(s.notes||'')}">${esc(s.notes||'')}</td>
+            <td class="text-right no-print whitespace-nowrap">
+              <button type="button" class="btn btn-secondary btn-sm" data-edit-service="${esc(s.id)}">Edit</button>
             </td>
           </tr>
         `;
@@ -3246,6 +3281,310 @@
 
       serviceTbody.querySelectorAll('button[data-edit-service]').forEach(btn => {
         btn.addEventListener('click', () => startEditService(btn.getAttribute('data-edit-service')));
+      });
+    }
+
+    // ---- Overview: role-aware dashboard ------------------------------------
+    // Every figure, list and button is gated by the same access flags the rest of the
+    // app uses (ChurchCloud.uiAccess). A panel the signed-in roles cannot read is not
+    // built at all, so no record data is placed in the page for it.
+    const OV_ICONS = {
+      members: '<circle cx="9" cy="8.5" r="3.25"/><path d="M3 19.5c0-3.3 2.7-5.5 6-5.5s6 2.2 6 5.5"/><path d="M16 5.6a3.1 3.1 0 0 1 0 5.8M18 14.4c1.9.7 3 2.4 3 5.1"/>',
+      services: '<rect x="3.5" y="5" width="17" height="15.5" rx="2.5"/><path d="M8 3.5v3M16 3.5v3M3.5 10h17"/>',
+      attendance: '<rect x="5" y="4.5" width="14" height="16" rx="2.5"/><path d="M9 4.5V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v.5"/><path d="m9 13 2.2 2.2L15.5 11"/>',
+      families: '<path d="M4 11.5 12 5l8 6.5"/><path d="M6 10.5V19a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-8.5"/><path d="M10 20v-5h4v5"/>',
+      alert: '<path d="M12 4 3 19.5h18z"/><path d="M12 10v4.5M12 17.5h.01"/>',
+      plus: '<path d="M12 5v14M5 12h14"/>',
+      check: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.3 2.4 2.4 4.6-4.9"/>',
+      reports: '<path d="M4 4v16h16"/><path d="M8.5 16v-4M12.5 16V8M16.5 16v-6"/>',
+      edit: '<path d="m15 5 4 4M5 19l.8-3.6L16.4 4.8a2.1 2.1 0 0 1 3 3L8.8 18.4z"/>',
+      retry: '<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4.5V9h-4.5"/>'
+    };
+
+    function ovIcon(name){
+      return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${OV_ICONS[name] || ''}</svg>`;
+    }
+
+    function overviewAccess(){
+      const cloud = (window.ChurchCloud && ChurchCloud.isOfficialMode && ChurchCloud.isOfficialMode() && ChurchCloud.uiAccess)
+        ? ChurchCloud.uiAccess()
+        : null;
+      if(cloud) return cloud;
+      // Local sandbox: no accounts, nothing is restricted.
+      return {
+        viewRecords: true, viewServices: true, viewMembers: true, viewFamilies: true, viewAttendance: true, viewReports: true,
+        editServices: true, editMembers: true, recordAttendance: true, showSettings: true
+      };
+    }
+
+    function ovDateParts(iso){
+      const d = new Date(`${iso}T00:00:00`);
+      if(Number.isNaN(d.getTime())) return { mon: '', day: '', weekday: '' };
+      return {
+        mon: d.toLocaleDateString('en-US', { month: 'short' }),
+        day: String(d.getDate()),
+        weekday: d.toLocaleDateString('en-US', { weekday: 'short' })
+      };
+    }
+
+    function ovAddDays(iso, days){
+      const d = new Date(`${iso}T00:00:00`);
+      d.setDate(d.getDate() + days);
+      return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    }
+
+    // Reporting periods for the service statistics. Membership figures are never period-bound.
+    const OV_PERIODS = { month: 'This month', last30: 'Last 30 days', last90: 'Last 90 days', year: 'This year', all: 'All time' };
+    let overviewPeriod = 'month';
+
+    function ovPeriodRange(period, today){
+      const year = today.slice(0, 4);
+      const month = today.slice(0, 7);
+      if(period === 'last30') return { from: ovAddDays(today, -29), to: today };
+      if(period === 'last90') return { from: ovAddDays(today, -89), to: today };
+      if(period === 'year') return { from: `${year}-01-01`, to: `${year}-12-31` };
+      if(period === 'all') return { from: '', to: '' };
+      const lastDay = new Date(Number(year), Number(month.slice(5, 7)), 0).getDate();
+      return { from: `${month}-01`, to: `${month}-${String(lastDay).padStart(2, '0')}` };
+    }
+
+    function ovFormatDate(iso){
+      const d = new Date(`${iso}T00:00:00`);
+      if(Number.isNaN(d.getTime())) return iso || '';
+      return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    }
+
+    // note: one visible line per "\n". hint: the full definition, shown as a tooltip.
+    function ovKpi({ go, tone, icon, label, value, unit, note, hint }){
+      const lines = String(note || '').split('\n').filter(Boolean).map(line => `<span class="kpi-note-line">${esc(line)}</span>`).join('');
+      return `<button type="button" class="kpi" data-tone="${tone}" data-go="${go}"${hint ? ` title="${esc(hint)}"` : ''}>` +
+        `<span class="kpi-top"><span class="kpi-icon" aria-hidden="true">${ovIcon(icon)}</span><span class="kpi-label">${esc(label)}</span></span>` +
+        `<span class="kpi-value">${esc(String(value))}${unit ? `<span class="kpi-unit">${esc(unit)}</span>` : ''}</span>` +
+        `<span class="kpi-note">${lines}</span></button>`;
+    }
+
+    function ovServiceRow(s, access, today){
+      const parts = ovDateParts(s.date);
+      const future = s.date > today;
+      const recorded = serviceHasAttendanceRecord(s);
+      let badge = '';
+      if(future) badge = '<span class="badge" data-tone="accent">Upcoming</span>';
+      else if(access.viewAttendance && recorded) badge = `<span class="badge" data-tone="success">${(s.attendedBy || []).length} present</span>`;
+      else if(access.viewAttendance) badge = '<span class="badge" data-tone="warning">Not recorded</span>';
+      const time = formatServiceTimeDisplay(s.startTime);
+      const meta = [parts.weekday, time, s.minister].filter(Boolean).join(' · ');
+      const edit = access.editServices
+        ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-edit="${esc(s.id)}" aria-label="Edit ${esc(s.type || 'service')} on ${esc(s.date)}">${ovIcon('edit')}Edit</button>`
+        : '';
+      return `<li class="ov-item">` +
+        `<span class="ov-date" aria-hidden="true"><span class="ov-date-mon">${esc(parts.mon)}</span><span class="ov-date-day">${esc(parts.day)}</span></span>` +
+        `<span class="ov-item-main"><span class="ov-item-title">${esc(s.type || 'Service')}${s.title ? `<span class="ov-item-theme"> · ${esc(s.title)}</span>` : ''}</span>` +
+        `<span class="ov-item-meta">${esc(s.date)}${meta ? ` · ${esc(meta)}` : ''}</span></span>` +
+        `<span class="ov-item-side">${badge}${edit}</span></li>`;
+    }
+
+    function renderOverview(){
+      const root = document.getElementById('tab-overview');
+      if(!root) return;
+      const access = overviewAccess();
+      const today = todayLocalISO();
+      const services = (state.services || []).filter(s => s && s.date);
+      const sorted = sortServicesNewestFirst(services);
+      const past = sorted.filter(s => s.date <= today);
+      const upcoming = sorted.filter(s => s.date > today).reverse();
+
+      // Header: date and the roles the account holds.
+      const longDate = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
+      const roleNames = (window.ChurchCloud && ChurchCloud.isOfficialMode && ChurchCloud.isOfficialMode() && ChurchCloud.roleNames) ? ChurchCloud.roleNames() : [];
+      const subtitle = document.getElementById('overviewSubtitle');
+      if(subtitle){
+        subtitle.innerHTML = `<span>${esc(longDate)}</span>` + roleNames.map(name => `<span class="badge" data-tone="primary">${esc(name)}</span>`).join('');
+      }
+
+      // Quick actions: only what this account can actually do.
+      const actions = [];
+      if(access.editServices) actions.push(`<button type="button" class="btn btn-primary" data-ov-add="service">${ovIcon('plus')}Add service</button>`);
+      if(access.recordAttendance) actions.push(`<button type="button" class="btn btn-secondary" data-go="attendance">${ovIcon('attendance')}Record attendance</button>`);
+      if(access.editMembers) actions.push(`<button type="button" class="btn btn-secondary" data-ov-add="member">${ovIcon('members')}Add member</button>`);
+      if(!actions.length && access.viewReports) actions.push(`<button type="button" class="btn btn-secondary" data-go="reports">${ovIcon('reports')}View reports</button>`);
+      document.getElementById('overviewActions').innerHTML = actions.join('');
+
+      // Figures
+      const kpis = [];
+      const recentWindowStart = ovAddDays(today, -30);
+      const missing = access.viewServices && access.viewAttendance
+        ? past.filter(s => s.date >= recentWindowStart && !serviceHasAttendanceRecord(s))
+        : [];
+      if(access.viewMembers){
+        const members = state.members || [];
+        const people = members.filter(isMembershipPerson).length;
+        const seekers = members.filter(isTrueSeeker).length;
+        const visiting = members.filter(isVisitingPerson).length;
+        const inactive = members.filter(m => normalizeLabel(getMembershipCategory(m)) === 'member' && ((m.status || '') === 'Inactive' || (m.status || '') === 'Lost')).length;
+        kpis.push(ovKpi({
+          go: 'members', tone: 'primary', icon: 'members', label: 'Active members', value: people,
+          note: `Not included:\n${seekers} True Seeker${seekers === 1 ? '' : 's'} · ${visiting} visiting · ${inactive} inactive`,
+          hint: 'People in the Member category who are not Inactive or Lost. True Seekers and visiting members are counted separately.'
+        }));
+      }
+      // Service statistics follow the reporting period. Upcoming services are listed but not counted as held.
+      const period = ovPeriodRange(overviewPeriod, today);
+      const inPeriod = services.filter(s => (!period.from || s.date >= period.from) && (!period.to || s.date <= period.to));
+      const heldInPeriod = inPeriod.filter(s => s.date <= today);
+      const upcomingInPeriod = inPeriod.length - heldInPeriod.length;
+      const periodBar = document.getElementById('overviewPeriodBar');
+      if(periodBar){
+        periodBar.classList.toggle('hidden', !access.viewServices);
+        const select = document.getElementById('overviewPeriod');
+        if(select && select.value !== overviewPeriod) select.value = overviewPeriod;
+        const rangeEl = document.getElementById('overviewPeriodRange');
+        if(rangeEl) rangeEl.textContent = period.from ? `${ovFormatDate(period.from)} to ${ovFormatDate(period.to)}` : 'Every recorded service';
+      }
+      if(access.viewServices){
+        const last = past[0];
+        const lines = [OV_PERIODS[overviewPeriod] + (upcomingInPeriod ? ` · ${upcomingInPeriod} upcoming` : '')];
+        if(access.viewAttendance){
+          const recordedInPeriod = heldInPeriod.filter(serviceHasAttendanceRecord);
+          if(recordedInPeriod.length){
+            const total = recordedInPeriod.reduce((sum, s) => sum + (s.attendedBy || []).length, 0);
+            const avg = Math.round((total / recordedInPeriod.length) * 10) / 10;
+            lines.push(`Average attendance ${avg}`);
+          } else {
+            lines.push('No attendance recorded');
+          }
+        } else if(last){
+          lines.push(`Last service ${ovFormatDate(last.date)}`);
+        }
+        kpis.push(ovKpi({
+          go: 'services', tone: 'accent', icon: 'services', label: 'Services held', value: heldInPeriod.length,
+          note: lines.join('\n'),
+          hint: 'Services held in the reporting period, up to today. Upcoming services are not counted.'
+        }));
+      }
+      if(access.viewServices && access.viewAttendance){
+        const lastRecorded = past.find(serviceHasAttendanceRecord);
+        kpis.push(ovKpi({
+          go: 'attendance', tone: 'success', icon: 'attendance', label: 'Latest attendance',
+          value: lastRecorded ? (lastRecorded.attendedBy || []).length : '—',
+          unit: lastRecorded ? 'present' : '',
+          note: lastRecorded ? `${lastRecorded.type || 'Service'}\n${ovFormatDate(lastRecorded.date)}` : 'No attendance recorded yet',
+          hint: 'People recorded present at the most recent service with attendance. Not affected by the reporting period.'
+        }));
+        kpis.push(ovKpi({
+          go: 'attendance', tone: missing.length ? 'warning' : 'success', icon: missing.length ? 'alert' : 'check',
+          label: 'Attendance to record', value: missing.length,
+          note: missing.length ? 'Services in the last 30 days' : 'All services in the last 30 days are recorded',
+          hint: 'Past services in the last 30 days with no attendance recorded. Not affected by the reporting period.'
+        }));
+      }
+      if(access.viewFamilies){
+        const families = (state.families || []).filter(FamilyDomain.isFamilyEntity).length;
+        kpis.push(ovKpi({ go: 'members', tone: 'primary', icon: 'families', label: 'Families', value: families, note: 'Households on record' }));
+      }
+      document.getElementById('overviewKpis').innerHTML = kpis.join('');
+
+      // Panels
+      const panels = [];
+      if(access.viewServices){
+        const rows = upcoming.slice(0, 2).concat(past.slice(0, 6 - Math.min(2, upcoming.length)));
+        panels.push(
+          `<section class="ov-panel ov-main" aria-labelledby="ovServicesTitle">` +
+          `<div class="ov-panel-head"><h3 id="ovServicesTitle" class="ov-panel-title">Recent and upcoming services</h3>` +
+          `<button type="button" class="btn btn-ghost btn-sm" data-go="services">All services</button></div>` +
+          (rows.length ? `<ul class="ov-list">${rows.map(s => ovServiceRow(s, access, today)).join('')}</ul>` : '<p class="ov-empty">No services have been recorded yet.</p>') +
+          `</section>`
+        );
+      }
+      const pendingSave = !!(window.ChurchCloud && ChurchCloud.isOfficialMode && ChurchCloud.isOfficialMode() && ChurchCloud.hasPending && ChurchCloud.hasPending());
+      if((access.viewServices && access.viewAttendance) || pendingSave){
+        const items = [];
+        if(pendingSave){
+          items.push(`<li class="ov-item ov-item-alert"><span class="ov-item-icon" data-tone="warning" aria-hidden="true">${ovIcon('alert')}</span>` +
+            `<span class="ov-item-main"><span class="ov-item-title">Unsaved changes</span><span class="ov-item-meta">Some edits have not reached the database yet.</span></span>` +
+            `<span class="ov-item-side"><button type="button" class="btn btn-secondary btn-sm" data-ov-retry="1">${ovIcon('retry')}Retry save</button></span></li>`);
+        }
+        missing.slice(0, 5).forEach(s => {
+          const action = access.recordAttendance
+            ? `<button type="button" class="btn btn-secondary btn-sm" data-ov-record="${esc(s.id)}">Record</button>`
+            : '';
+          items.push(`<li class="ov-item"><span class="ov-item-icon" data-tone="warning" aria-hidden="true">${ovIcon('attendance')}</span>` +
+            `<span class="ov-item-main"><span class="ov-item-title">Attendance not recorded</span><span class="ov-item-meta">${esc(s.type || 'Service')} · ${esc(formatServiceDateTimeDisplay(s))}</span></span>` +
+            `<span class="ov-item-side">${action}</span></li>`);
+        });
+        const more = missing.length > 5 ? `<p class="ov-more">${missing.length - 5} more in the last 30 days.</p>` : '';
+        panels.push(
+          `<section class="ov-panel ov-side" aria-labelledby="ovAttentionTitle">` +
+          `<div class="ov-panel-head"><h3 id="ovAttentionTitle" class="ov-panel-title">Needs attention</h3></div>` +
+          (items.length
+            ? `<ul class="ov-list">${items.join('')}</ul>${more}`
+            : `<div class="ov-allclear"><span class="ov-item-icon" data-tone="success" aria-hidden="true">${ovIcon('check')}</span><span>Nothing needs attention right now.</span></div>`) +
+          `</section>`
+        );
+      }
+      if(access.viewMembers){
+        const counts = new Map();
+        for(const m of (state.members || [])){
+          const label = (getMembershipCategory(m) || 'Unspecified').toString().trim() || 'Unspecified';
+          counts.set(label, (counts.get(label) || 0) + 1);
+        }
+        const mix = Array.from(counts.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 6);
+        const total = (state.members || []).length;
+        panels.push(
+          `<section class="ov-panel ov-side" aria-labelledby="ovMixTitle">` +
+          `<div class="ov-panel-head"><h3 id="ovMixTitle" class="ov-panel-title">People by category</h3>` +
+          `<button type="button" class="btn btn-ghost btn-sm" data-go="members">Directory</button></div>` +
+          (mix.length
+            ? `<ul class="ov-mix">${mix.map(([label, n]) =>
+                `<li class="ov-mix-row"><span class="ov-mix-label">${esc(label)}</span>` +
+                `<span class="ov-mix-bar" aria-hidden="true"><span style="width:${Math.max(4, Math.round((n / total) * 100))}%"></span></span>` +
+                `<span class="ov-mix-count">${n}</span></li>`).join('')}</ul>` +
+              `<p class="ov-more">${total} ${total === 1 ? 'person' : 'people'} on record, including inactive. Active members: ${(state.members || []).filter(isMembershipPerson).length}.</p>`
+            : '<p class="ov-empty">No members have been added yet.</p>') +
+          `</section>`
+        );
+      }
+
+      const body = document.getElementById('overviewBody');
+      body.classList.toggle('has-main', access.viewServices);
+      if(!kpis.length && !panels.length){
+        body.innerHTML = '<section class="ov-panel ov-notice"><h3 class="ov-panel-title">No records to show yet</h3>' +
+          '<p class="ov-empty">Your account does not have access to any church records. An administrator can assign a role in Settings.</p></section>';
+      } else {
+        body.innerHTML = panels.join('');
+      }
+    }
+
+    function bindOverview(){
+      document.getElementById('overviewPeriod')?.addEventListener('change', (e) => {
+        overviewPeriod = Object.prototype.hasOwnProperty.call(OV_PERIODS, e.target.value) ? e.target.value : 'month';
+        renderOverview();
+      });
+      document.getElementById('tab-overview')?.addEventListener('click', (e) => {
+        const target = e.target.closest('[data-go],[data-ov-edit],[data-ov-record],[data-ov-add],[data-ov-retry]');
+        if(!target) return;
+        if(target.dataset.go){ setActiveTab(target.dataset.go); return; }
+        if(target.dataset.ovEdit){ startEditService(target.dataset.ovEdit); return; }
+        if(target.dataset.ovRecord){
+          const id = target.dataset.ovRecord;
+          setActiveTab('attendance');
+          const select = document.getElementById('attendanceServiceSelect');
+          if(select && Array.from(select.options).some(o => o.value === id)){
+            select.value = id;
+            showAttendanceForService(id);
+          }
+          return;
+        }
+        if(target.dataset.ovAdd === 'service'){
+          setActiveTab('services');
+          document.getElementById('serviceDate')?.focus();
+          return;
+        }
+        if(target.dataset.ovAdd === 'member'){
+          setActiveTab('members');
+          document.getElementById('btnQuickAdd')?.click();
+          return;
+        }
+        if(target.dataset.ovRetry && window.ChurchCloud) ChurchCloud.retry();
       });
     }
 
@@ -5311,6 +5650,7 @@
       updateDriveStatusChip();
 
       const tab = activeTab();
+      if(tab === 'overview') renderOverview();
       if(tab === 'services') renderServices();
       if(tab === 'members') renderMembers();
       if(tab === 'attendance'){
@@ -5325,6 +5665,8 @@
         // chips are already rendered
       }
       if(window.ChurchCloud) ChurchCloud.applyRoleGuards();
+      // Delete only applies while an existing service is open for editing (role guards must not reveal it on a blank form).
+      if(!isEditing.service) document.getElementById('btnDeleteService')?.classList.add('hidden');
     }
 
     // IMPORTANT: The Edit function for Members MUST NEVER be removed.
@@ -5963,6 +6305,7 @@
     tabs.forEach(btn => btn.addEventListener('click', () => {
       setActiveTab(btn.dataset.tab);
     }));
+    bindOverview();
 
     serviceFilterType.addEventListener('change', render);
     serviceFrom.addEventListener('change', render);

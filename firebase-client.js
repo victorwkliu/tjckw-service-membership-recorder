@@ -611,19 +611,9 @@
         applyRoleGuards();
         return;
       }
-      const accessNow = ChurchModel.uiAccess(user, roleCatalog);
-      if (!accessNow.viewRecords) {
-        stopDataListeners();
-        clearPrivateState();
-        showGate('This account cannot view church records.', 'An administrator assigns access from Settings > Roles & Permissions.');
-        updateHeader();
-        return;
-      }
-      stopDataListeners();
-      clearPrivateState();
-      startDataListeners();
+      applyAccessChange();
     }, (err) => {
-      if (token !== sessionToken || permissionFailure(err)) return;
+      if (token !== sessionToken) return;
       reportListenerError(token, dataEpoch, err, 'Could not read roles');
     });
   }
@@ -1021,18 +1011,39 @@
     }
   }
 
+  // Verification compares the file with the records the database sends back. The
+  // comparison only means something once those records have arrived, so it waits
+  // for every imported document to be present in the live data. If they never
+  // arrive within the time limit, verification runs anyway and reports the gaps.
+  const VERIFY_WAIT_MS = 20000;
+
+  function verifyStillWaiting(pending) {
+    if (Date.now() - pending.since >= VERIFY_WAIT_MS) return false;
+    const source = pending.source || {};
+    for (const name of ['members', 'families', 'services', 'boardMinutes']) {
+      if (!cache[name]) continue;
+      for (const item of (source[name] || [])) {
+        if (item && item.id && !cache[name].has(item.id)) return true;
+      }
+    }
+    const wantsSettings = (source.serviceTypes && source.serviceTypes.length) || (source.membershipCategories && source.membershipCategories.length);
+    if (wantsSettings && ChurchModel.canRead(user, 'settings', roleCatalog) && !cache.settings.has('app')) return true;
+    return false;
+  }
+
   function renderApp(options) {
     keepAttendanceUi = !!(options && options.keepAttendance);
     hooks.render();
     keepAttendanceUi = false;
     applyRoleGuards();
     updateHeader();
-    if (pendingVerify) {
-      const check = ChurchModel.verifyImport(pendingVerify, hooks.getState());
+    if (pendingVerify && !verifyStillWaiting(pendingVerify)) {
+      const check = ChurchModel.verifyImport(pendingVerify.source, hooks.getState());
       pendingVerify = null;
       if (check.ok) hooks.showToast('Import verified. Counts and relationships match the file.');
       else hooks.showToast('Import saved, but verification found differences. Export a backup and review before relying on it.');
       lastError = check.ok ? '' : check.errors.slice(0, 3).join(' ');
+      updateHeader();
     }
   }
 
@@ -1121,12 +1132,96 @@
     return code === 'permission-denied' || code === 'unauthenticated' || /permission/i.test(message);
   }
 
-  function reportListenerError(token, epoch, err, fallback) {
-    if (!listenerIsCurrent(token, epoch)) return;
-    if (permissionFailure(err) && (!user || !ChurchModel.userIsApproved(user))) return;
+  function surfaceListenerError(err, fallback) {
     lastError = (err && err.message) || fallback;
     status = 'error';
     updateHeader();
+  }
+
+  // What this account may read and do. Two profiles with the same signature need
+  // exactly the same listeners.
+  function accessSignature(profile, catalog) {
+    if (!profile || !ChurchModel.userIsApproved(profile)) return 'none';
+    return JSON.stringify({
+      admin: ChurchModel.isAdmin(profile),
+      reads: COLLECTION_NAMES.concat(['settings', 'users', 'roleCatalog']).map((name) => ChurchModel.canRead(profile, name, catalog)),
+      ui: ChurchModel.uiAccess(profile, catalog)
+    });
+  }
+
+  function showUnapproved() {
+    if (catalogUnsub) {
+      try { catalogUnsub(); } catch (err) { /* already stopped */ }
+      catalogUnsub = null;
+    }
+    stopDataListeners();
+    clearPrivateState();
+    showGate(user && user.status === 'disabled'
+      ? 'This account is disabled.'
+      : 'Signed in, but this account is not approved.',
+      'An administrator grants access from Settings after the first sign-in. Unapproved accounts cannot read church records.');
+    updateHeader();
+  }
+
+  // This account's own access changed while the app is open (a role was removed,
+  // a role was edited, or the account was demoted). Listeners that need the old
+  // access are dropped with the records they delivered, then rebuilt for the new access.
+  function applyAccessChange() {
+    const accessNow = ChurchModel.uiAccess(user, roleCatalog);
+    stopDataListeners();
+    clearPrivateState();
+    if (!accessNow.viewRecords) {
+      showGate('This account cannot view church records.', 'An administrator assigns access from Settings > Roles & Permissions.');
+      updateHeader();
+      return;
+    }
+    startDataListeners();
+  }
+
+  // A refusal can reach a listener a moment before this account's own profile or
+  // role snapshot does. The server copy decides: if this account's access really
+  // changed, rebuild for the new access. Otherwise the refusal is unexpected and
+  // is shown, never hidden.
+  async function confirmPermissionFailure(token, epoch, err, fallback) {
+    try {
+      const uid = user.uid;
+      const [profileSnap, catalogSnap] = await Promise.all([
+        db.collection('users').doc(uid).get({ source: 'server' }),
+        db.collection('roleCatalog').doc('app').get({ source: 'server' })
+      ]);
+      if (!listenerIsCurrent(token, epoch) || !user) return;
+      usage.reads += 2;
+      const fresh = ChurchModel.normalizeUser(profileSnap.exists ? { uid: profileSnap.id, ...profileSnap.data() } : { status: 'pending' }, {
+        uid,
+        email: user.email,
+        displayName: user.displayName
+      });
+      const parsed = catalogSnap.exists ? ChurchModel.normalizeRoleCatalog(catalogSnap.data()) : null;
+      const freshCatalog = parsed || roleCatalog;
+      if (accessSignature(fresh, freshCatalog) !== accessSignature(user, roleCatalog)) {
+        user = fresh;
+        roleCatalog = freshCatalog;
+        updateHeader();
+        if (ChurchModel.userIsApproved(user)) applyAccessChange();
+        else showUnapproved();
+        return;
+      }
+    } catch (checkErr) {
+      // The server copy could not be read. The original refusal is reported below.
+    }
+    if (!listenerIsCurrent(token, epoch)) return;
+    surfaceListenerError(err, fallback);
+  }
+
+  function reportListenerError(token, epoch, err, fallback) {
+    if (!listenerIsCurrent(token, epoch)) return;
+    if (permissionFailure(err)) {
+      // Signed out or not approved: records are already cleared, so this is expected.
+      if (!user || !ChurchModel.userIsApproved(user)) return;
+      confirmPermissionFailure(token, epoch, err, fallback);
+      return;
+    }
+    surfaceListenerError(err, fallback);
   }
 
   function dismissDialogs() {
@@ -1249,12 +1344,16 @@
     await ensureRange(dates[0], dates[dates.length - 1]);
   }
 
-  async function ensureRange(from, to) {
+  async function ensureRange(from, to, options) {
     if (!db || !from || !to) return;
     if (!user || !ChurchModel.userIsApproved(user)) return;
+    // Attendance is only requested for accounts allowed to read it. A role that can
+    // view services but not attendance simply has no attendance to load.
+    if (!ChurchModel.canRead(user, 'attendance', roleCatalog)) return;
     const token = sessionToken;
     const epoch = dataEpoch;
-    if (coveredFrom && from >= coveredFrom && to <= coveredTo) return;
+    const force = !!(options && options.force);
+    if (!force && coveredFrom && from >= coveredFrom && to <= coveredTo) return;
     const snap = await db.collection('attendance').where('serviceDate', '>=', from).where('serviceDate', '<=', to).get();
     if (!listenerIsCurrent(token, epoch)) return;
     usage.reads += snap.size;
@@ -1569,6 +1668,7 @@
       body.dataset.quickAdd = quick ? '1' : '0';
     }
     hideControl('btnQuickAdd', !quick);
+    hideControl('tabOverview', !access.viewRecords);
     hideControl('tabServices', !access.viewServices);
     hideControl('tabMembers', !access.viewMembers);
     hideControl('tabAttendance', !access.viewAttendance);
@@ -1617,7 +1717,7 @@
     hideControl('cloudUsersPanel', !access.showSettings);
     const settingsTab = document.getElementById('tabSettings');
     if (!roleGuardSwitching && settingsTab && !access.showSettings && typeof settingsTab.getAttribute === 'function' && settingsTab.getAttribute('aria-selected') === 'true') {
-      const servicesBtn = document.querySelector('.tab-btn[data-tab="services"]');
+      const servicesBtn = document.querySelector('.tab-btn[data-tab="overview"]') || document.querySelector('.tab-btn[data-tab="services"]');
       if (servicesBtn && typeof servicesBtn.click === 'function') {
         roleGuardSwitching = true;
         try { servicesBtn.click(); } finally { roleGuardSwitching = false; }
@@ -1666,6 +1766,17 @@
     return report;
   }
 
+  // Attendance is not part of the live service listeners. After an import it is read
+  // from the database for the imported services, so verification compares the
+  // saved attendance rather than an empty placeholder.
+  async function loadImportedAttendance(source) {
+    const services = (source && source.services) || [];
+    const dates = services.map((service) => service && service.date).filter(Boolean).sort();
+    if (!dates.length) return;
+    await ensureRange(dates[0], dates[dates.length - 1], { force: true });
+    services.forEach((service) => { if (service && service.id) loadedAttendanceServices.add(service.id); });
+  }
+
   async function commitImport(dryRun) {
     if (!ChurchModel.canWrite(user, 'migration', roleCatalog)) {
       hooks.showToast('Your role cannot import official JSON.');
@@ -1692,7 +1803,13 @@
       for (const group of ChurchModel.partitionOps(plan.ops)) {
         await commitGroup(group, true);
       }
-      pendingVerify = report.state;
+      await loadImportedAttendance(report.state);
+      const waiting = { source: report.state, since: Date.now() };
+      pendingVerify = waiting;
+      // If the records never arrive, run the check at the time limit so the gap is reported.
+      if (typeof setTimeout === 'function') {
+        setTimeout(() => { if (pendingVerify === waiting && ready && !snapshotPaused) applyServerSnapshot(); }, VERIFY_WAIT_MS + 250);
+      }
       lastSyncAt = new Date().toISOString();
       status = 'saved';
       hooks.showToast('Import saved. Waiting for verification from the live records.');
@@ -1855,6 +1972,7 @@
         userUnsub = db.collection('users').doc(firebaseUser.uid).onSnapshot((snap) => {
           if (token !== sessionToken) return;
           usage.reads += 1;
+          const previous = user;
           user = ChurchModel.normalizeUser(snap.exists ? { uid: snap.id, ...snap.data() } : { status: 'pending' }, {
             uid: firebaseUser.uid,
             email: firebaseUser.email || '',
@@ -1862,17 +1980,7 @@
           });
           updateHeader();
           if (!ChurchModel.userIsApproved(user)) {
-            if (catalogUnsub) {
-              try { catalogUnsub(); } catch (err) { /* already stopped */ }
-              catalogUnsub = null;
-            }
-            stopDataListeners();
-            clearPrivateState();
-            showGate(user.status === 'disabled'
-              ? 'This account is disabled.'
-              : 'Signed in, but this account is not approved.',
-              'An administrator grants access from Settings after the first sign-in. Unapproved accounts cannot read church records.');
-            updateHeader();
+            showUnapproved();
             return;
           }
           lastError = '';
@@ -1880,6 +1988,7 @@
           if (extra) extra.textContent = '';
           watchRoleCatalog();
           if (!started) startDataListeners();
+          else if (accessSignature(previous, roleCatalog) !== accessSignature(user, roleCatalog)) applyAccessChange();
           else applyRoleGuards();
         }, (err) => {
           if (token !== sessionToken) return;
@@ -1898,6 +2007,8 @@
     isOfficialMode,
     isReady,
     getUser,
+    // Display names of the signed-in account's roles, for the Overview header.
+    roleNames: () => (user && Array.isArray(user.roles) ? user.roles.map(roleDisplayName) : []),
     uiAccess: () => ChurchModel.uiAccess(user, roleCatalog),
     // 'complete' for administrators, 'restricted' for everyone else.
     exportScope: () => (user ? ChurchModel.exportScopeFor(user) : 'restricted'),

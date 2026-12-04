@@ -48,3 +48,11 @@ Controls are at least 44 px high when the device reports a coarse pointer (iPad)
 ## Scope of Build 2026-12-04.10
 
 Restyled: header (logo, name, build), main navigation, user identity, role and connection badges, shared buttons, inputs, dropdowns, badges and segmented controls, and the Roles & Permissions layout. Other screens keep their layout and behaviour until the visual design is approved.
+
+## Scope of Build 2026-12-04.11 (Phase 2)
+
+- **Overview** is the first tab and the landing screen. It is role-aware: every figure, panel and quick action is built only when the signed-in roles may read the underlying records (ChurchModel.uiAccess), so a restricted account never receives hidden data. The layout is an original design based on the V2 tokens.
+- **Services**: the Service Records heading sits above three labelled filters (Service type, From, To) that share one row where space permits. The Add Service form is two columns when its container is wide enough (iPad portrait and landscape), with ESSC dates side by side and the three ESSC counts together. Layout uses container queries, so the narrow desktop sidebar falls back gracefully.
+- Roles & Permissions is unchanged from the approved design.
+- **Overview figures** are labelled for what they count: *Active members* (Member category, not Inactive or Lost; True Seekers, visiting and inactive are listed as not included), *Services held* (up to today, for the reporting period), and *Latest attendance* (people present at the most recent recorded service). A reporting period selector (This month, Last 30 days, Last 90 days, This year, All time) drives the service statistics only. Membership and the attendance-to-record alert are not period-bound.
+- **Navigation**: Quick Add stays on the tab row from 800 px wide. On portrait tablets it reads + Add and keeps the accessible name Quick Add.

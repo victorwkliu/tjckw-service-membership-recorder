@@ -294,7 +294,16 @@ function installClient(options) {
     collection(name) {
       const query = {
         where() { return query; },
-        async get() { return emptySnap(); },
+        async get() {
+          if (name === 'attendance' && options.store) {
+            const rows = [];
+            for (const [key, value] of options.store.entries()) {
+              if (key.startsWith('attendance/')) rows.push(Object.assign({ id: key.slice('attendance/'.length) }, value));
+            }
+            return docsSnap(rows);
+          }
+          return emptySnap();
+        },
         onSnapshot(success, error) {
           const listener = { name, success, error };
           listeners.push(listener);
@@ -458,6 +467,10 @@ function installClient(options) {
       const snap = profileSnap();
       for (const item of userDocListeners) item.success(snap);
     },
+    setProfile(profile) {
+      options.profile = profile;
+      options.profileMissing = false;
+    },
     failListeners(name, err) {
       for (const listener of listeners) {
         if (listener.name === name && listener.error) listener.error(err);
@@ -562,8 +575,8 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-04.10'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-04.10'"));
+  assert.ok(html.includes('Build 2026-12-04.11'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-04.11'"));
   // Shared design-system rules (v2-design.css) replace the per-panel styling.
   const designCss = fs.readFileSync(path.join(__dirname, 'v2-design.css'), 'utf8');
   assert.ok(html.includes('href="v2-design.css'));
@@ -582,6 +595,8 @@ async function main() {
   await permissionIndexBrowserTest();
   await exportScopeBrowserTest();
   await membersFamiliesBrowserTest();
+  await accessRevocationListenerTest();
+  await importVerificationTest();
 }
 
 async function attendanceBrowserTest() {
@@ -1401,6 +1416,8 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(headerEl('cloudConnBadge').dataset.tone, 'success');
   assert.strictEqual(headerEl('cloudConnLine').textContent, 'Connected');
   assert.strictEqual(headerEl('cloudSaveBadge').dataset.tone, 'success');
+  assert.strictEqual(hidden(admin, 'tabOverview'), false);
+  assert.deepStrictEqual(Array.from(admin.context.ChurchCloud.roleNames()), ['Administrator']);
   console.log('ok - recorder roles combine and administrators keep assigned controls');
 
   const pending = await bootRole(roleProfile('pending', []));
@@ -1409,6 +1426,7 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(pending.elements.get('authGate').classList.contains('hidden'), false);
   assert.strictEqual(hidden(pending, 'btnDeleteService'), true);
   assert.strictEqual(hidden(pending, 'tabSettings'), true);
+  assert.strictEqual(hidden(pending, 'tabOverview'), true);
   assertNoPermissionError(pending);
 
   const disabled = await bootRole(roleProfile('disabled', ['administrator']));
@@ -1920,3 +1938,183 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+
+async function accessRevocationListenerTest() {
+  const denied = { code: 'permission-denied', message: 'Missing or insufficient permissions.' };
+  const errorText = (h) => h.elements.get('cloudErrorLine').textContent || '';
+  const listenerCount = (h, name) => h.listeners.filter((l) => l.name === name).length;
+
+  // 1. The account's own profile snapshot arrives first. Listeners are rebuilt for the new
+  //    access, so the old administrator listeners are dropped with their private records.
+  const live = await bootRole(roleProfile('approved', ['administrator']));
+  assert.strictEqual(live.getState().members.length, 1);
+  assert.ok(listenerCount(live, 'users') >= 1, 'an administrator listens to the users list');
+  const usersBefore = listenerCount(live, 'users');
+  const registryBefore = listenerCount(live, 'adminRegistry');
+  live.emitProfile(roleProfile('approved', ['viewer']));
+  await flush();
+  assert.strictEqual(live.getState().members.length, 1, 'a viewer still reads members');
+  assert.strictEqual(listenerCount(live, 'users'), usersBefore, 'no new users listener for a viewer');
+  assert.strictEqual(listenerCount(live, 'adminRegistry'), registryBefore, 'no new administrator registry listener for a viewer');
+  live.failListeners('users', denied);
+  live.failListeners('adminRegistry', denied);
+  live.failListeners('settings', denied);
+  await flush();
+  assert.strictEqual(errorText(live), '');
+  assert.strictEqual(live.context.ChurchCloud.uiAccess().showSettings, false);
+  assert.strictEqual(hidden(live, 'tabSettings'), true);
+  assert.strictEqual(live.elements.get('authGate').classList.contains('hidden'), true);
+
+  // 2. The server refuses an administrator listener before the profile snapshot arrives.
+  //    The server copy of the profile shows the demotion, so the app rebuilds quietly.
+  const race = await bootRole(roleProfile('approved', ['administrator']));
+  const raceUsers = listenerCount(race, 'users');
+  race.setProfile(roleProfile('approved', ['viewer']));
+  race.failListeners('users', denied);
+  await flush();
+  assert.strictEqual(errorText(race), '');
+  assert.strictEqual(race.context.ChurchCloud.uiAccess().showSettings, false);
+  assert.strictEqual(hidden(race, 'tabSettings'), true);
+  assert.strictEqual(race.getState().members.length, 1);
+  assert.strictEqual(listenerCount(race, 'users'), raceUsers, 'the administrator listeners are not restarted');
+  // The profile snapshot that follows changes nothing further.
+  race.emitProfile(roleProfile('approved', ['viewer']));
+  await flush();
+  assert.strictEqual(errorText(race), '');
+  assert.strictEqual(race.getState().members.length, 1);
+
+  // 3. Losing every readable area leaves a clear message and no records.
+  const none = await bootRole(roleProfile('approved', ['administrator']));
+  none.setProfile(roleProfile('approved', []));
+  none.failListeners('members', denied);
+  await flush();
+  assert.strictEqual(none.getState().members.length, 0);
+  assert.strictEqual(errorText(none), '');
+  assert.strictEqual(none.elements.get('authGate').classList.contains('hidden'), false);
+
+  // 4. A refusal that the account's access does not explain is shown, never hidden.
+  const unexpected = await bootRole(roleProfile('approved', ['administrator']));
+  unexpected.failListeners('members', denied);
+  await flush();
+  assert.ok(/insufficient permissions/i.test(errorText(unexpected)), errorText(unexpected));
+  const viewerFault = await bootRole(roleProfile('approved', ['viewer']));
+  viewerFault.failListeners('services', denied);
+  await flush();
+  assert.ok(/insufficient permissions/i.test(errorText(viewerFault)), errorText(viewerFault));
+
+  // 5. If the server copy cannot be read, the original refusal is shown.
+  const offline = await bootRole(roleProfile('approved', ['administrator']));
+  offline.context.firebase.firestore().collection('users').doc = () => ({ get: async () => { throw new Error('offline'); } });
+  offline.failListeners('members', denied);
+  await flush();
+  assert.ok(/insufficient permissions/i.test(errorText(offline)), errorText(offline));
+
+  // 6. A refusal from the role catalog listener is no longer ignored for an approved account.
+  const catalogFault = await bootRole(roleProfile('approved', ['viewer']));
+  catalogFault.failListeners('roleCatalog', denied);
+  await flush();
+  assert.ok(/insufficient permissions/i.test(errorText(catalogFault)), errorText(catalogFault));
+  console.log('ok - demoting an open administrator session rebuilds listeners without hiding unexpected permission errors');
+}
+
+async function importVerificationTest() {
+  const seedJson = JSON.parse(fs.readFileSync(path.join(__dirname, 'synthetic', 'seed-church.json'), 'utf8'));
+  const verdict = (h) => ({
+    verified: h.toasts.some((m) => /Import verified/.test(m)),
+    differences: h.toasts.some((m) => /verification found differences/.test(m))
+  });
+  const errorText = (h) => h.elements.get('cloudErrorLine').textContent || '';
+  const all = ['members', 'memberVoting', 'families', 'familyMembers', 'services', 'boardMinutes'];
+
+  async function runImport(store, afterCommit) {
+    const harness = installClient({ store, seed: {}, profile: roleProfile('approved', ['administrator']) });
+    await bootCloud(harness);
+    const report = ChurchModel.analyzeImport(seedJson);
+    assert.ok(report.ok, report.errors.join(' '));
+    harness.context.window.__churchImportJson = report.state;
+    if (afterCommit) {
+      const db = harness.context.firebase.firestore();
+      const original = db.runTransaction;
+      db.runTransaction = async (fn) => {
+        const result = await original(fn);
+        afterCommit();
+        return result;
+      };
+    }
+    harness.context.document.getElementById('btnCloudImport').click();
+    await flush();
+    return harness;
+  }
+  function deliver(harness, store, names) {
+    for (const name of names) {
+      const docs = [];
+      for (const [key, value] of store.entries()) {
+        if (key.startsWith(name + '/')) docs.push(Object.assign({ id: key.slice(name.length + 1) }, value));
+      }
+      harness.emit(name, docs);
+    }
+    if (store.has('settings/app')) harness.emitDoc('settings', store.get('settings/app'));
+  }
+
+  // 1. Saved attendance is read back before the comparison, so the check passes on a fresh database.
+  const store = new Map();
+  const first = await runImport(store);
+  assert.ok(store.has('services/syn-s-morning'), 'the import wrote the services');
+  assert.ok([...store.keys()].some((key) => key.startsWith('attendance/')), 'the import wrote attendance');
+  assert.deepStrictEqual(verdict(first), { verified: false, differences: false }, 'no verdict before the live records arrive');
+  deliver(first, store, all);
+  await flush();
+  assert.deepStrictEqual(verdict(first), { verified: true, differences: false });
+  assert.strictEqual(errorText(first), '');
+
+  // 2. A real difference is still reported: attendance that is missing on the server is not hidden.
+  const damaged = new Map();
+  const second = await runImport(damaged, () => {
+    for (const key of [...damaged.keys()]) if (key.startsWith('attendance/')) damaged.delete(key);
+  });
+  deliver(second, damaged, all);
+  await flush();
+  assert.strictEqual(verdict(second).verified, false);
+  assert.strictEqual(verdict(second).differences, true);
+  assert.ok(/services syn-s-/.test(errorText(second)), errorText(second));
+
+  // 3. Records that never arrive are reported at the time limit, not ignored.
+  const lateStore = new Map();
+  const late = await runImport(lateStore);
+  deliver(late, lateStore, ['members']);
+  await flush();
+  assert.deepStrictEqual(verdict(late), { verified: false, differences: false }, 'still waiting for the other records');
+  const RealDate = late.context.Date;
+  late.context.Date = class extends RealDate {
+    static now() { return RealDate.now() + 25000; }
+  };
+  deliver(late, lateStore, ['members']);
+  await flush();
+  assert.strictEqual(verdict(late).differences, true);
+  assert.ok(/Missing families/.test(errorText(late)), errorText(late));
+  console.log('ok - import verification reads saved attendance first and still reports real differences');
+
+  // 4. An account that cannot read attendance never requests it.
+  const noAttendance = ChurchModel.configureRole(ChurchModel.defaultRoleCatalog(), 'viewer', {
+    members: 'view', services: 'view', reports: 'view'
+  }, {});
+  const quiet = installClient({ seed: roleMemberSeed, profile: roleProfile('approved', ['viewer']) });
+  let attendanceReads = 0;
+  const quietDb = quiet.context.firebase.firestore();
+  const quietCollection = quietDb.collection.bind(quietDb);
+  quietDb.collection = (name) => {
+    const ref = quietCollection(name);
+    if (name === 'attendance') {
+      const originalGet = ref.get;
+      ref.get = async () => { attendanceReads += 1; return originalGet(); };
+    }
+    return ref;
+  };
+  await bootCloud(quiet);
+  quiet.emitDoc('roleCatalog', Object.assign(ChurchModel.serializeRoleCatalog(noAttendance.catalog), { revision: 2 }));
+  await flush();
+  const before = attendanceReads;
+  await quiet.context.ChurchCloud.ensureRange('2026-01-01', '2026-12-31');
+  assert.strictEqual(attendanceReads, before, 'attendance is not requested without the Attendance permission');
+  console.log('ok - attendance is only requested for accounts that may read it');
+}
