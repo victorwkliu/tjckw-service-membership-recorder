@@ -262,6 +262,38 @@
     return [...next].sort();
   }
 
+  /**
+   * While the attendance editor is open, mirror remote presence onto boxes
+   * the operator has not touched. Local toggles and the roster order stay put.
+   */
+  function syncAttendanceEditor(input) {
+    const opts = input || {};
+    const baseline = new Set(opts.baselineIds || []);
+    const checked = new Set(opts.checkedIds || []);
+    const latest = new Set(opts.latestIds || []);
+    const nextChecked = new Set(checked);
+    const nextBaseline = new Set(baseline);
+    const ids = new Set([...baseline, ...checked, ...latest]);
+    for (const id of ids) {
+      const baseOn = baseline.has(id);
+      const userOn = checked.has(id);
+      if (baseOn !== userOn) continue;
+      const remoteOn = latest.has(id);
+      if (baseOn === remoteOn) continue;
+      if (remoteOn) {
+        nextChecked.add(id);
+        nextBaseline.add(id);
+      } else {
+        nextChecked.delete(id);
+        nextBaseline.delete(id);
+      }
+    }
+    return {
+      checkedIds: [...nextChecked].sort(),
+      baselineIds: [...nextBaseline].sort()
+    };
+  }
+
   function findById(list, id) {
     return (list || []).find((item) => item && item.id === id) || null;
   }
@@ -1398,6 +1430,7 @@
     applyFieldPatch,
     overlayChanges,
     mergeAttendanceToggle,
+    syncAttendanceEditor,
     applyAttendanceEdit,
     projectState,
     assembleState,

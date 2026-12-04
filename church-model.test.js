@@ -497,6 +497,40 @@ run('attendance save updates the current service after a snapshot replaces the o
   assert.deepStrictEqual(Model.planWrites(viewed, Model.clone(viewed), revisions).ops, []);
 });
 
+run('open attendance editor adopts remote marks and keeps unsaved toggles', () => {
+  const unsavedRemoval = Model.syncAttendanceEditor({
+    baselineIds: ['member-a'],
+    checkedIds: [],
+    latestIds: ['member-b']
+  });
+  assert.deepStrictEqual(unsavedRemoval.checkedIds, ['member-b']);
+  assert.deepStrictEqual(unsavedRemoval.baselineIds, ['member-a', 'member-b']);
+
+  const afterOwnSave = Model.syncAttendanceEditor({
+    baselineIds: [],
+    checkedIds: [],
+    latestIds: ['member-b']
+  });
+  assert.deepStrictEqual(afterOwnSave.checkedIds, ['member-b']);
+  assert.deepStrictEqual(afterOwnSave.baselineIds, ['member-b']);
+
+  const unsavedAddition = Model.syncAttendanceEditor({
+    baselineIds: ['member-a'],
+    checkedIds: ['member-a', 'member-b'],
+    latestIds: ['member-b']
+  });
+  assert.deepStrictEqual(unsavedAddition.checkedIds, ['member-b']);
+  assert.deepStrictEqual(unsavedAddition.baselineIds, []);
+
+  const adoptedThenCleared = Model.syncAttendanceEditor({
+    baselineIds: afterOwnSave.baselineIds,
+    checkedIds: afterOwnSave.checkedIds,
+    latestIds: []
+  });
+  assert.deepStrictEqual(adoptedThenCleared.checkedIds, []);
+  assert.deepStrictEqual(adoptedThenCleared.baselineIds, []);
+});
+
 run('attendance checkboxes stay put for untouched people and keep the local toggle', () => {
   const merged = Model.mergeAttendanceToggle({
     baselineIds: ['m1'],

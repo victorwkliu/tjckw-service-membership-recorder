@@ -402,7 +402,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.2</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.3</div>
         </div>
       </div>
       <div class="app-header-actions">
@@ -1854,7 +1854,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-04.2';
+    const APP_BUILD = '2026-12-04.3';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -4962,6 +4962,32 @@
       });
     }
 
+    function syncOpenAttendanceEditor(){
+      const listEl = document.getElementById('attendanceList');
+      const serviceId = document.getElementById('attendanceServiceSelect')?.value;
+      if(!listEl || !serviceId || !window.ChurchModel || !ChurchModel.syncAttendanceEditor) return;
+      const service = state.services.find(s => s.id === serviceId);
+      if(!service) return;
+      const boxes = [...listEl.querySelectorAll('input[type="checkbox"][data-member-id]')];
+      const checkedIds = boxes.filter(cb => cb.checked).map(cb => cb.getAttribute('data-member-id'));
+      const synced = ChurchModel.syncAttendanceEditor({
+        baselineIds: attendanceEditBaseline || [],
+        checkedIds,
+        latestIds: service.attendedBy || []
+      });
+      const nextChecked = new Set(synced.checkedIds);
+      boxes.forEach(cb => {
+        const on = nextChecked.has(cb.getAttribute('data-member-id'));
+        if(cb.checked === on) return;
+        cb.checked = on;
+        const row = cb.closest('.attendance-row');
+        if(row) row.classList.toggle('is-present', on);
+      });
+      attendanceEditBaseline = synced.baselineIds.slice();
+      const countEl = document.getElementById('attendanceCount');
+      if(countEl) countEl.textContent = String(boxes.filter(cb => cb.checked).length);
+    }
+
     function dateCutoffForRange(range){
       if(range === 'all' || range === 'last') return null;
       const days = Number(range || 30);
@@ -5224,8 +5250,10 @@
       if(tab === 'services') renderServices();
       if(tab === 'members') renderMembers();
       if(tab === 'attendance'){
-        if(window.ChurchCloud && ChurchCloud.shouldKeepAttendanceUi()) renderAttendanceCalendar();
-        else renderAttendance();
+        if(window.ChurchCloud && ChurchCloud.shouldKeepAttendanceUi()){
+          renderAttendanceCalendar();
+          syncOpenAttendanceEditor();
+        } else renderAttendance();
       }
       if(tab === 'reports') renderSelectedReport();
       if(tab === 'families') renderFamiliesTab();

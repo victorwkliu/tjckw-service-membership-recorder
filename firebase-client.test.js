@@ -315,9 +315,12 @@ async function main() {
   assert.ok(html.includes("openEditSession('services'"));
   assert.ok(html.includes("pinEditSession('members', merged.id, memberEditBaseline)"));
   assert.ok(html.includes("pinEditSession('services', merged.id, serviceEditBaseline)"));
+  assert.ok(html.includes('syncOpenAttendanceEditor()'));
+  assert.ok(html.includes('ChurchModel.syncAttendanceEditor'));
   await attendanceBrowserTest();
   await concurrentEditBrowserTest();
   await repeatedConflictBrowserTest();
+  await liveAttendanceEditorTest();
 }
 
 async function attendanceBrowserTest() {
@@ -766,6 +769,228 @@ async function repeatedConflictBrowserTest() {
   await serviceCycle('Hope', 'Peace', false);
   await serviceCycle('Love', 'Grace', true);
   console.log('ok - service edits follow the same conflict lifecycle');
+}
+
+function attendancePerson(id, lastName) {
+  return {
+    id,
+    firstName: 'Test',
+    lastName,
+    name: 'Test ' + lastName,
+    status: 'Active',
+    membershipCategory: 'Member',
+    revision: 1
+  };
+}
+
+function attendanceSnapshot(store) {
+  const docs = [];
+  for (const [key, data] of store) {
+    if (!key.startsWith('attendance/')) continue;
+    docs.push(Object.assign({ id: key.slice('attendance/'.length) }, data));
+  }
+  return docs;
+}
+
+function presentMemberIds(store) {
+  const ids = [];
+  for (const [key, data] of store) {
+    if (!key.startsWith('attendance/')) continue;
+    if (data && data.kind === 'entry' && data.present && data.serviceId === 'svc-test') ids.push(data.memberId);
+  }
+  return ids.sort();
+}
+
+async function bootAttendancePair(store, seed) {
+  const chrome = installClient({ seed, store, currentUser: { uid: 'chrome-user' } });
+  const edge = installClient({ seed, store, currentUser: { uid: 'edge-user' } });
+  async function boot(harness) {
+    await harness.context.ChurchCloud.boot({
+      getState: harness.getState,
+      setState: harness.setState,
+      freshState: () => ChurchModel.emptyShell(),
+      render() {
+        const editor = harness.attendanceEditor;
+        if (!editor || !harness.context.ChurchCloud.shouldKeepAttendanceUi()) return;
+        const service = harness.getState().services.find((row) => row.id === editor.serviceId);
+        const synced = ChurchModel.syncAttendanceEditor({
+          baselineIds: editor.baseline,
+          checkedIds: [...editor.checked],
+          latestIds: (service && service.attendedBy) || []
+        });
+        editor.baseline = synced.baselineIds.slice();
+        editor.checked = new Set(synced.checkedIds);
+        editor.syncs += 1;
+      },
+      showToast(message) { harness.toasts.push(message); },
+      isAttendanceEditorOpen: () => !!harness.attendanceEditor,
+      exportBackup() {}
+    });
+    await flush();
+    harness.context.ChurchCloud.watchAttendance('svc-test');
+    await flush();
+  }
+  await boot(chrome);
+  await boot(edge);
+  return { chrome, edge };
+}
+
+function openAttendanceEditor(harness) {
+  const present = harness.getState().services.find((row) => row.id === 'svc-test').attendedBy.slice();
+  harness.attendanceEditor = {
+    serviceId: 'svc-test',
+    order: ['member-b', 'member-a'],
+    baseline: present.slice(),
+    checked: new Set(present),
+    syncs: 0
+  };
+}
+
+function editorChecks(harness) {
+  return [...harness.attendanceEditor.checked].sort();
+}
+
+function saveEditor(harness) {
+  const saved = ChurchModel.applyAttendanceEdit(harness.getState(), 'svc-test', {
+    official: true,
+    baselineIds: harness.attendanceEditor.baseline,
+    checkedIds: [...harness.attendanceEditor.checked],
+    latestIds: harness.context.ChurchCloud.serverAttendanceIds('svc-test'),
+    recordedAt: '2026-12-06T16:00:00.000Z'
+  });
+  assert.ok(saved);
+  harness.context.ChurchCloud.afterLocalSave();
+}
+
+function showSavedEditor(harness) {
+  const present = harness.getState().services.find((row) => row.id === 'svc-test').attendedBy.slice();
+  const order = harness.attendanceEditor.order.slice();
+  harness.attendanceEditor.baseline = present.slice();
+  harness.attendanceEditor.checked = new Set(present);
+  harness.attendanceEditor.order = order;
+}
+
+async function liveAttendanceEditorTest() {
+  const memberA = attendancePerson('member-a', 'Member A');
+  const memberB = attendancePerson('member-b', 'Member B');
+  const service = {
+    id: 'svc-test',
+    date: '2026-12-06',
+    type: 'Sabbath Service',
+    title: 'TEST – Sabbath Service',
+    revision: 1
+  };
+  const entryA = {
+    id: ChurchModel.attendanceDocId('svc-test', 'member-a'),
+    kind: 'entry',
+    serviceId: 'svc-test',
+    memberId: 'member-a',
+    serviceDate: '2026-12-06',
+    present: true,
+    revision: 1
+  };
+  const marker = {
+    id: ChurchModel.attendanceMarkerId('svc-test'),
+    kind: 'marker',
+    serviceId: 'svc-test',
+    serviceDate: '2026-12-06',
+    recordedAt: '2026-12-06T15:00:00.000Z',
+    revision: 1
+  };
+
+  function makePair() {
+    const store = new Map();
+    const seed = {
+      members: [memberA, memberB],
+      services: [service],
+      attendance: [entryA, marker]
+    };
+    putDoc(store, 'members', memberA);
+    putDoc(store, 'members', memberB);
+    putDoc(store, 'services', service);
+    putDoc(store, 'attendance', entryA);
+    putDoc(store, 'attendance', marker);
+    return { store, seed };
+  }
+
+  const first = makePair();
+  const removing = await bootAttendancePair(first.store, first.seed);
+  openAttendanceEditor(removing.chrome);
+  openAttendanceEditor(removing.edge);
+  const chromeOrder = removing.chrome.attendanceEditor.order.join(',');
+  const edgeOrder = removing.edge.attendanceEditor.order.join(',');
+  assert.deepStrictEqual(editorChecks(removing.chrome), ['member-a']);
+  assert.deepStrictEqual(editorChecks(removing.edge), ['member-a']);
+
+  removing.chrome.attendanceEditor.checked.delete('member-a');
+  saveEditor(removing.chrome);
+  await flush();
+  showSavedEditor(removing.chrome);
+  assert.deepStrictEqual(editorChecks(removing.chrome), []);
+  assert.strictEqual(removing.chrome.attendanceEditor.order.join(','), chromeOrder);
+
+  removing.edge.attendanceEditor.checked.add('member-b');
+  removing.edge.emit('attendance', attendanceSnapshot(first.store));
+  await flush();
+  assert.deepStrictEqual(editorChecks(removing.edge), ['member-b']);
+  assert.ok(!removing.edge.attendanceEditor.baseline.includes('member-b'));
+  assert.strictEqual(removing.edge.attendanceEditor.order.join(','), edgeOrder);
+  const edgeEditor = removing.edge.attendanceEditor;
+  saveEditor(removing.edge);
+  await flush();
+  assert.strictEqual(removing.edge.attendanceEditor, edgeEditor);
+  assert.deepStrictEqual(presentMemberIds(first.store), ['member-b']);
+
+  const chromeEditor = removing.chrome.attendanceEditor;
+  removing.chrome.emit('attendance', attendanceSnapshot(first.store));
+  await flush();
+  assert.strictEqual(removing.chrome.attendanceEditor, chromeEditor);
+  assert.deepStrictEqual(editorChecks(removing.chrome), ['member-b']);
+  assert.deepStrictEqual(removing.chrome.attendanceEditor.baseline, ['member-b']);
+  assert.strictEqual(removing.chrome.attendanceEditor.order.join(','), chromeOrder);
+  assert.ok(removing.chrome.attendanceEditor.syncs >= 1);
+  removing.edge.emit('attendance', attendanceSnapshot(first.store));
+  await flush();
+  assert.deepStrictEqual(editorChecks(removing.edge), ['member-b']);
+  assert.strictEqual(removing.edge.attendanceEditor.order.join(','), edgeOrder);
+
+  const entryBKey = 'attendance/' + ChurchModel.attendanceDocId('svc-test', 'member-b');
+  first.store.set(entryBKey, Object.assign({}, first.store.get(entryBKey), { present: false }));
+  removing.chrome.emit('attendance', attendanceSnapshot(first.store));
+  await flush();
+  assert.deepStrictEqual(editorChecks(removing.chrome), []);
+  assert.deepStrictEqual(removing.chrome.attendanceEditor.baseline, []);
+  saveEditor(removing.chrome);
+  await flush();
+  assert.deepStrictEqual(presentMemberIds(first.store), []);
+  console.log('ok - open attendance editors show remote additions and removals without reopening');
+
+  const second = makePair();
+  const keeping = await bootAttendancePair(second.store, second.seed);
+  openAttendanceEditor(keeping.chrome);
+  openAttendanceEditor(keeping.edge);
+  const unsavedOrder = keeping.chrome.attendanceEditor.order.join(',');
+  keeping.chrome.attendanceEditor.checked.delete('member-a');
+  keeping.edge.attendanceEditor.checked.add('member-b');
+  saveEditor(keeping.edge);
+  await flush();
+  assert.deepStrictEqual(presentMemberIds(second.store), ['member-a', 'member-b']);
+  const unsavedEditor = keeping.chrome.attendanceEditor;
+  keeping.chrome.emit('attendance', attendanceSnapshot(second.store));
+  await flush();
+  assert.strictEqual(keeping.chrome.attendanceEditor, unsavedEditor);
+  assert.deepStrictEqual(editorChecks(keeping.chrome), ['member-b']);
+  assert.ok(keeping.chrome.attendanceEditor.baseline.includes('member-a'));
+  assert.strictEqual(keeping.chrome.attendanceEditor.order.join(','), unsavedOrder);
+  saveEditor(keeping.chrome);
+  await flush();
+  assert.deepStrictEqual(presentMemberIds(second.store), ['member-b']);
+  keeping.edge.emit('attendance', attendanceSnapshot(second.store));
+  await flush();
+  assert.deepStrictEqual(editorChecks(keeping.edge), ['member-b']);
+  assert.deepStrictEqual(editorChecks(keeping.chrome), ['member-b']);
+  assert.strictEqual(keeping.edge.attendanceEditor.order.join(','), unsavedOrder);
+  console.log('ok - an unsaved attendance selection survives a remote snapshot and both editors converge');
 }
 
 main().catch((err) => {
