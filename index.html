@@ -402,7 +402,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-03.4</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.1</div>
         </div>
       </div>
       <div class="app-header-actions">
@@ -1854,7 +1854,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-03.4';
+    const APP_BUILD = '2026-12-04.1';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -2586,6 +2586,19 @@
     const isEditing = { service: false, member: false };
     let memberEditBaseline = null;
     let serviceEditBaseline = null;
+
+    function openEditSession(collection, id, baseline) {
+      if (!(window.ChurchCloud && ChurchCloud.isOfficialMode() && ChurchCloud.beginEditSession && id)) return;
+      ChurchCloud.beginEditSession(collection, id, baseline);
+    }
+
+    function pinEditSession(collection, id) {
+      if (window.ChurchCloud && ChurchCloud.pinEditSession && id) ChurchCloud.pinEditSession(collection, id);
+    }
+
+    function closeEditSession(collection, id) {
+      if (window.ChurchCloud && ChurchCloud.endEditSession && id) ChurchCloud.endEditSession(collection, id);
+    }
     let attendanceEditBaseline = null;
     let _memberEditInPopup = false;
     let _memberWorkspaceHome = null;
@@ -2609,6 +2622,7 @@
     }
 
     function resetServiceForm(){
+      const editingServiceId = serviceEditBaseline && serviceEditBaseline.id;
       serviceForm.reset();
       document.getElementById('serviceId').value = '';
       isEditing.service = false;
@@ -2619,17 +2633,20 @@
       document.getElementById('serviceDate').value = todayLocalISO();
       const startTimeEl = document.getElementById('serviceStartTime');
       if(startTimeEl) startTimeEl.value = '';
+      closeEditSession('services', editingServiceId);
       serviceEditBaseline = null;
       updateEsscFieldsVisibility();
     }
 
     function resetMemberForm(){
+      const editingMemberId = memberEditBaseline && memberEditBaseline.id;
       memberForm.reset();
       document.getElementById('memberId').value = '';
       document.getElementById('memberMembershipCategory').value = 'Member';
       document.getElementById('memberStatus').value = 'Active';
       fillCorporateVotingForm(null);
       isEditing.member = false;
+      closeEditSession('members', editingMemberId);
       memberEditBaseline = null;
       formTitle.textContent = activeTab() === 'members' ? 'Members' : formTitle.textContent;
       const memberFormHeading = document.getElementById('memberFormHeading');
@@ -5247,6 +5264,7 @@
       document.getElementById('serviceEsscDateTo').value = s.esscDateTo || s.esscDateFrom || s.date || '';
       updateEsscFieldsVisibility();
       serviceEditBaseline = JSON.parse(JSON.stringify(s));
+      openEditSession('services', s.id, serviceEditBaseline);
 
       // Scroll to form so user sees it
       serviceForm.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -5339,6 +5357,7 @@
           merged.attendedBy = existing.attendedBy || [];
           merged.attendance = merged.attendedBy.length;
           state.services[existingIdx] = merged;
+          pinEditSession('services', merged.id);
         } else {
           record.attendedBy = [];
           record.attendance = 0;
@@ -5647,6 +5666,7 @@
       renderFamilies();
       renderMemberFamilyCard(m);
       memberEditBaseline = JSON.parse(JSON.stringify(m));
+      openEditSession('members', m.id, memberEditBaseline);
       openMemberEditPopup('Edit Member');
     }
 
@@ -5762,6 +5782,7 @@
           : record;
         merged.id = state.members[idx].id;
         state.members[idx] = merged;
+        pinEditSession('members', merged.id);
       } else state.members.push(record);
       const ok = saveState();
       if(ok){

@@ -472,7 +472,33 @@
     }
   }
 
-  function planWrites(beforeState, afterState, revisions) {
+  /**
+   * An edit session remembers the record as it was when the form opened.
+   * A later snapshot must not replace that original, or a same-field save
+   * looks like a normal edit of the other person's value.
+   */
+  function applyEditOrigins(ops, sessions) {
+    const byKey = {};
+    for (const session of sessions || []) {
+      if (!session || !session.collection || session.id == null) continue;
+      byKey[revisionKey(session.collection, session.id)] = session;
+    }
+    for (const op of ops || []) {
+      if (!op || op.type === 'create' || op.type === 'archive') continue;
+      const session = byKey[revisionKey(op.collection, op.id)];
+      if (!session) continue;
+      const flat = flattenDoc(session.baseline || {});
+      const base = {};
+      for (const field of Object.keys(op.fields || {})) {
+        base[field] = Object.prototype.hasOwnProperty.call(flat, field) ? flat[field] : undefined;
+      }
+      op.base = base;
+      op.baseRevision = Number(session.baseRevision || 0);
+    }
+    return ops;
+  }
+
+  function planWrites(beforeState, afterState, revisions, editSessions) {
     const before = projectState(beforeState || emptyShell());
     const after = projectState(afterState || emptyShell());
     const revs = revisions || {};
@@ -603,6 +629,7 @@
         }
       }
       if (!Object.keys(fields).length) {
+        applyEditOrigins(ops, editSessions);
         return { ops };
       }
       const settingsRevision = revs[revisionKey('settings', SETTINGS_DOC_ID)] || 0;
@@ -617,6 +644,7 @@
       });
     }
 
+    applyEditOrigins(ops, editSessions);
     return { ops };
   }
 
@@ -817,7 +845,6 @@
       if (server.archived && op.type === 'archive') continue;
 
       const serverRevision = Number(server.revision || 0);
-      const revisionMatches = serverRevision === Number(op.baseRevision || 0);
       const patch = {};
       let blocked = false;
 
@@ -826,14 +853,16 @@
         patch.archived = true;
         patch.archivedAt = now;
         patch.archivedBy = actorUid;
-      } else if (revisionMatches || force) {
-        Object.assign(patch, desired);
       } else {
+        // Compare original, the value just read in this transaction, and the
+        // proposal. A matching revision is not enough: a snapshot can advance
+        // the local revision before the second person saves.
         for (const [field, proposed] of Object.entries(desired)) {
           const current = serverFlat ? serverFlat[field] : undefined;
-          const original = op.base ? op.base[field] : undefined;
+          const hasOriginal = !!(op.base && Object.prototype.hasOwnProperty.call(op.base, field));
+          const original = hasOriginal ? op.base[field] : undefined;
           if (deepEqual(current, proposed)) continue;
-          if (deepEqual(current, original) || force) {
+          if (force || !hasOriginal || deepEqual(current, original)) {
             patch[field] = proposed;
           } else {
             blocked = true;
@@ -1368,6 +1397,7 @@
     stateFromServerDocs,
     toOfficialJson,
     planWrites,
+    applyEditOrigins,
     partitionOps,
     evaluateGroup,
     applyResult,

@@ -29,7 +29,15 @@ function element() {
       remove(name) { this.names.delete(name); },
       contains(name) { return this.names.has(name); }
     },
-    addEventListener() {},
+    addEventListener(type, fn) {
+      this.listeners = this.listeners || [];
+      this.listeners.push({ type, fn });
+    },
+    click() {
+      for (const item of this.listeners || []) {
+        if (item.type === 'click') item.fn();
+      }
+    },
     querySelectorAll() { return []; },
     querySelector() { return null; },
     appendChild(child) {
@@ -51,7 +59,7 @@ function emptySnap() {
   };
 }
 
-function docsSnap(docs) {
+function docsSnap(docs, changeType) {
   return {
     exists: false,
     id: '',
@@ -63,7 +71,7 @@ function docsSnap(docs) {
     },
     docChanges() {
       return docs.map((doc) => ({
-        type: 'added',
+        type: changeType || 'added',
         doc: {
           id: doc.id,
           data() {
@@ -107,6 +115,7 @@ function installClient(options) {
       };
     }
   };
+  const listeners = [];
   const db = {
     app: { options: { projectId: 'demo-tjckw-recorder' } },
     useEmulator() {},
@@ -115,6 +124,7 @@ function installClient(options) {
         where() { return query; },
         async get() { return emptySnap(); },
         onSnapshot(success) {
+          listeners.push({ name, success });
           const seeded = options && options.seed && options.seed[name];
           success(Array.isArray(seeded) ? docsSnap(seeded) : emptySnap());
           return function unsubscribe() {};
@@ -209,7 +219,27 @@ function installClient(options) {
   context.window = context;
   vm.createContext(context);
   vm.runInContext(fs.readFileSync(path.join(__dirname, 'firebase-client.js'), 'utf8'), context, { filename: 'firebase-client.js' });
-  return { context, elements, toasts, getState: () => state, setState(next) { state = next; } };
+  return {
+    context,
+    elements,
+    toasts,
+    listeners,
+    getState: () => state,
+    setState(next) { state = next; },
+    emit(name, docs) {
+      if (options && options.store) {
+        for (const doc of docs) {
+          const data = Object.assign({}, doc);
+          const id = data.id;
+          delete data.id;
+          options.store.set(name + '/' + id, data);
+        }
+      }
+      for (const listener of listeners) {
+        if (listener.name === name) listener.success(docsSnap(docs, 'modified'));
+      }
+    }
+  };
 }
 
 async function flush() {
@@ -281,7 +311,12 @@ async function main() {
   assert.ok(html.includes('body.cloud-official #driveStatus'));
   console.log('ok - cloud render does not copy Drive display defaults into records');
   assert.ok(html.includes('ChurchModel.applyAttendanceEdit(state, service.id'));
+  assert.ok(html.includes("openEditSession('members'"));
+  assert.ok(html.includes("openEditSession('services'"));
+  assert.ok(html.includes("pinEditSession('members'"));
+  assert.ok(html.includes("pinEditSession('services'"));
   await attendanceBrowserTest();
+  await concurrentEditBrowserTest();
 }
 
 async function attendanceBrowserTest() {
@@ -354,6 +389,152 @@ async function attendanceBrowserTest() {
   assert.strictEqual(store.get('attendance/' + entryId).revision, 1);
   assert.strictEqual([...store.keys()].filter((key) => key.startsWith('attendance/')).length, 2);
   console.log('ok - attendance save waits for acknowledgement and retry does not duplicate');
+}
+
+function memberDoc(phone, email, revision) {
+  return {
+    id: 'member-a',
+    firstName: 'Test',
+    lastName: 'Member A',
+    name: 'Test Member A',
+    phone,
+    email: email || 'member-a@example.test',
+    status: 'Active',
+    membershipCategory: 'Member',
+    revision
+  };
+}
+
+function putMember(store, doc) {
+  const data = Object.assign({}, doc);
+  delete data.id;
+  store.set('members/' + doc.id, data);
+}
+
+async function bootCloud(harness) {
+  await harness.context.ChurchCloud.boot({
+    getState: harness.getState,
+    setState: harness.setState,
+    freshState: () => ChurchModel.emptyShell(),
+    render() {},
+    showToast(message) { harness.toasts.push(message); },
+    isAttendanceEditorOpen: () => false,
+    exportBackup() {}
+  });
+  await flush();
+}
+
+async function concurrentEditBrowserTest() {
+  const store = new Map();
+  const original = memberDoc('519-555-0102', 'member-a@example.test', 1);
+  putMember(store, original);
+  const chrome = installClient({
+    seed: { members: [original] },
+    store,
+    currentUser: { uid: 'chrome-user' }
+  });
+  const edge = installClient({
+    seed: { members: [original] },
+    store,
+    currentUser: { uid: 'edge-user' }
+  });
+  await bootCloud(chrome);
+  await bootCloud(edge);
+
+  const chromeMember = chrome.getState().members.find((member) => member.id === 'member-a');
+  const edgeMember = edge.getState().members.find((member) => member.id === 'member-a');
+  assert.strictEqual(chromeMember.phone, '519-555-0102');
+  assert.strictEqual(edgeMember.phone, '519-555-0102');
+  chrome.context.ChurchCloud.beginEditSession('members', 'member-a', chromeMember);
+  edge.context.ChurchCloud.beginEditSession('members', 'member-a', edgeMember);
+
+  const chromeSubmitted = ChurchModel.clone(chromeMember);
+  chromeSubmitted.phone = '519-555-0103';
+  const chromeIndex = chrome.getState().members.findIndex((member) => member.id === 'member-a');
+  chrome.getState().members[chromeIndex] = ChurchModel.overlayChanges(chrome.getState().members[chromeIndex], chromeMember, chromeSubmitted);
+  chrome.context.ChurchCloud.pinEditSession('members', 'member-a');
+  chrome.context.ChurchCloud.afterLocalSave();
+  assert.strictEqual(chrome.context.ChurchCloud.queueToast('Member saved'), true);
+  await flush();
+  assert.deepStrictEqual(chrome.toasts, ['Member saved']);
+  assert.strictEqual(store.get('members/member-a').phone, '519-555-0103');
+  assert.strictEqual(store.get('members/member-a').revision, 2);
+
+  const savedByChrome = Object.assign({ id: 'member-a' }, store.get('members/member-a'));
+  edge.emit('members', [savedByChrome]);
+  const edgeAfterSnapshot = edge.getState().members.find((member) => member.id === 'member-a');
+  assert.strictEqual(edgeAfterSnapshot.phone, '519-555-0103');
+  assert.strictEqual(edge.context.ChurchCloud.recordRevision('members', 'member-a'), 2);
+
+  const edgeEmail = ChurchModel.clone(edgeMember);
+  edgeEmail.email = 'edge@example.test';
+  const emailIndex = edge.getState().members.findIndex((member) => member.id === 'member-a');
+  edge.getState().members[emailIndex] = ChurchModel.overlayChanges(edge.getState().members[emailIndex], edgeMember, edgeEmail);
+  edge.context.ChurchCloud.pinEditSession('members', 'member-a');
+  edge.context.document.getElementById('conflictModal').classList.add('hidden');
+  edge.context.ChurchCloud.afterLocalSave();
+  assert.strictEqual(edge.context.ChurchCloud.queueToast('Member saved'), true);
+  assert.deepStrictEqual(edge.toasts, []);
+  await flush();
+  assert.deepStrictEqual(edge.toasts, ['Member saved']);
+  assert.strictEqual(edge.elements.get('conflictModal').classList.contains('hidden'), true);
+  assert.strictEqual(store.get('members/member-a').phone, '519-555-0103');
+  assert.strictEqual(store.get('members/member-a').email, 'edge@example.test');
+  console.log('ok - different-field edits merge after the other browser saves');
+
+  const again = new Map();
+  putMember(again, original);
+  const first = installClient({
+    seed: { members: [original] },
+    store: again,
+    currentUser: { uid: 'chrome-user' }
+  });
+  const second = installClient({
+    seed: { members: [original] },
+    store: again,
+    currentUser: { uid: 'edge-user' }
+  });
+  await bootCloud(first);
+  await bootCloud(second);
+  const firstOpened = ChurchModel.clone(first.getState().members.find((member) => member.id === 'member-a'));
+  const secondOpened = ChurchModel.clone(second.getState().members.find((member) => member.id === 'member-a'));
+  first.context.ChurchCloud.beginEditSession('members', 'member-a', firstOpened);
+  second.context.ChurchCloud.beginEditSession('members', 'member-a', secondOpened);
+
+  const firstSubmitted = ChurchModel.clone(firstOpened);
+  firstSubmitted.phone = '519-555-0103';
+  const firstIndex = first.getState().members.findIndex((member) => member.id === 'member-a');
+  first.getState().members[firstIndex] = ChurchModel.overlayChanges(first.getState().members[firstIndex], firstOpened, firstSubmitted);
+  first.context.ChurchCloud.pinEditSession('members', 'member-a');
+  first.context.ChurchCloud.afterLocalSave();
+  await flush();
+  second.emit('members', [Object.assign({ id: 'member-a' }, again.get('members/member-a'))]);
+
+  const secondSubmitted = ChurchModel.clone(secondOpened);
+  secondSubmitted.phone = '519-555-0104';
+  const secondIndex = second.getState().members.findIndex((member) => member.id === 'member-a');
+  second.getState().members[secondIndex] = ChurchModel.overlayChanges(second.getState().members[secondIndex], secondOpened, secondSubmitted);
+  assert.strictEqual(second.getState().members[secondIndex].phone, '519-555-0104');
+  second.context.ChurchCloud.pinEditSession('members', 'member-a');
+  second.context.document.getElementById('conflictModal').classList.add('hidden');
+  second.toasts.length = 0;
+  second.context.ChurchCloud.afterLocalSave();
+  assert.strictEqual(second.context.ChurchCloud.queueToast('Member saved'), true);
+  await flush();
+  assert.deepStrictEqual(second.toasts, []);
+  assert.strictEqual(second.elements.get('conflictModal').classList.contains('hidden'), false);
+  assert.ok(second.elements.get('conflictBody').innerHTML.includes('519-555-0102'));
+  assert.ok(second.elements.get('conflictBody').innerHTML.includes('519-555-0103'));
+  assert.ok(second.elements.get('conflictBody').innerHTML.includes('519-555-0104'));
+  assert.strictEqual(again.get('members/member-a').phone, '519-555-0103');
+  assert.strictEqual(second.getState().members.find((member) => member.id === 'member-a').phone, '519-555-0104');
+
+  second.elements.get('btnConflictKeepMine').click();
+  await flush();
+  assert.strictEqual(again.get('members/member-a').phone, '519-555-0104');
+  assert.strictEqual(again.get('members/member-a').revision, 3);
+  assert.strictEqual(second.getState().members.find((member) => member.id === 'member-a').phone, '519-555-0104');
+  console.log('ok - same-field conflict is detected after a snapshot and an explicit choice is saved once');
 }
 
 main().catch((err) => {

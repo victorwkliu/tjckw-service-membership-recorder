@@ -44,6 +44,7 @@
   let acked = null;
   let pendingVerify = null;
   let revisions = {};
+  const editSessions = new Map();
   let ready = false;
   let saving = false;
   let snapshotPaused = false;
@@ -72,10 +73,54 @@
   function getUser() { return user; }
   function getAckedState() { return acked; }
   function shouldKeepAttendanceUi() { return keepAttendanceUi; }
+  function sessionKey(collection, id) {
+    return collection + '/' + id;
+  }
+
+  function editSessionList() {
+    return [...editSessions.values()];
+  }
+
+  function beginEditSession(collection, id, baseline) {
+    if (!collection || id == null) return;
+    const key = sessionKey(collection, id);
+    const existing = editSessions.get(key);
+    if (existing && existing.pinned) return;
+    editSessions.set(key, {
+      collection,
+      id,
+      baseline: ChurchModel.clone(baseline || {}),
+      baseRevision: Number(revisions[key] || (baseline && baseline.revision) || 0),
+      pinned: false
+    });
+  }
+
+  function pinEditSession(collection, id) {
+    const session = editSessions.get(sessionKey(collection, id));
+    if (session) session.pinned = true;
+  }
+
+  function endEditSession(collection, id) {
+    const key = sessionKey(collection, id);
+    const session = editSessions.get(key);
+    if (!session || session.pinned) return;
+    editSessions.delete(key);
+  }
+
+  function releasePinnedSessions() {
+    for (const [key, session] of editSessions) {
+      if (session.pinned) editSessions.delete(key);
+    }
+  }
+
+  function recordRevision(collection, id) {
+    return Number(revisions[sessionKey(collection, id)] || 0);
+  }
+
   function pendingOps() {
     if (!official || !acked) return [];
     try {
-      return ChurchModel.planWrites(acked, hooks.getState(), revisions).ops;
+      return ChurchModel.planWrites(acked, hooks.getState(), revisions, editSessionList()).ops;
     } catch (err) {
       return [];
     }
@@ -570,8 +615,9 @@
       return;
     }
     const local = hooks.getState();
-    const ops = ChurchModel.planWrites(acked || ChurchModel.emptyShell(), local, revisions).ops;
+    const ops = ChurchModel.planWrites(acked || ChurchModel.emptyShell(), local, revisions, editSessionList()).ops;
     if (!ops.length) {
+      releasePinnedSessions();
       status = 'saved';
       lastError = '';
       toastArmed = false;
@@ -595,6 +641,7 @@
         await commitGroup(group, force);
       }
       acked = ChurchModel.clone(hooks.getState());
+      releasePinnedSessions();
       status = 'saved';
       lastError = '';
       lastSyncAt = new Date().toISOString();
@@ -680,6 +727,7 @@
     ready = false;
     acked = null;
     pendingVerify = null;
+    editSessions.clear();
     user = null;
     if (auth) await auth.signOut();
     hooks.setState(hooks.freshState());
@@ -951,6 +999,10 @@
     getUser,
     getAckedState,
     afterLocalSave,
+    beginEditSession,
+    pinEditSession,
+    endEditSession,
+    recordRevision,
     queueToast,
     armDeferral,
     hasPending,

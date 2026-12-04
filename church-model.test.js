@@ -272,6 +272,105 @@ run('same field conflict reports original, current, and proposed', () => {
   assert.strictEqual(server['members/m1'].phone, '+1 (555) 010-1008');
 });
 
+run('different-field edits still merge after a snapshot refreshes the revision', () => {
+  const opened = sample();
+  const server = seedServer(opened);
+  const rev = { 'members/m1': server['members/m1'].revision };
+  const chrome = Model.clone(opened);
+  chrome.members[0].phone = '+1 (555) 010-1212';
+  assert.strictEqual(commit(server, Model.planWrites(opened, chrome, rev).ops, ctx('chrome')).ok, true);
+  const remote = Model.stateFromServerDocs(server, Model.emptyShell());
+  const edge = Model.clone(remote);
+  const session = {
+    collection: 'members',
+    id: 'm1',
+    baseline: Model.clone(opened.members[0]),
+    baseRevision: rev['members/m1']
+  };
+  const submitted = Model.clone(session.baseline);
+  submitted.city = 'Waterloo';
+  const index = edge.members.findIndex((member) => member.id === 'm1');
+  edge.members[index] = Model.overlayChanges(edge.members[index], session.baseline, submitted);
+  const refreshed = { 'members/m1': server['members/m1'].revision };
+  const ops = Model.planWrites(remote, edge, refreshed, [session]).ops.filter((op) => op.collection === 'members');
+  assert.strictEqual(ops.length, 1);
+  assert.deepStrictEqual(ops[0].fields, { city: 'Waterloo' });
+  assert.strictEqual(ops[0].base.city, 'Kitchener');
+  const saved = commit(server, ops, ctx('edge'));
+  assert.strictEqual(saved.ok, true, JSON.stringify(saved.conflicts));
+  assert.strictEqual(server['members/m1'].phone, '+1 (555) 010-1212');
+  assert.strictEqual(server['members/m1'].city, 'Waterloo');
+});
+
+run('same-field conflict survives a snapshot that arrives before the second save', () => {
+  const opened = sample();
+  const server = seedServer(opened);
+  const rev = { 'members/m1': server['members/m1'].revision };
+  const chrome = Model.clone(opened);
+  chrome.members[0].phone = '519-555-0103';
+  assert.strictEqual(commit(server, Model.planWrites(opened, chrome, rev).ops, ctx('chrome')).ok, true);
+  const remote = Model.stateFromServerDocs(server, Model.emptyShell());
+  const edge = Model.clone(remote);
+  const session = {
+    collection: 'members',
+    id: 'm1',
+    baseline: Model.clone(opened.members[0]),
+    baseRevision: rev['members/m1']
+  };
+  const submitted = Model.clone(session.baseline);
+  submitted.phone = '519-555-0104';
+  const index = edge.members.findIndex((member) => member.id === 'm1');
+  edge.members[index] = Model.overlayChanges(edge.members[index], session.baseline, submitted);
+  const refreshed = { 'members/m1': server['members/m1'].revision };
+  const blind = Model.planWrites(remote, edge, refreshed).ops.find((op) => op.id === 'm1');
+  assert.strictEqual(blind.base.phone, '519-555-0103');
+  assert.strictEqual(blind.baseRevision, refreshed['members/m1']);
+  const ops = Model.planWrites(remote, edge, refreshed, [session]).ops;
+  const phone = ops.find((op) => op.collection === 'members' && op.id === 'm1');
+  assert.strictEqual(phone.fields.phone, '519-555-0104');
+  assert.strictEqual(phone.base.phone, '+1 (555) 010-1001');
+  assert.strictEqual(phone.baseRevision, rev['members/m1']);
+  const conflicted = commit(server, ops, ctx('edge'));
+  assert.strictEqual(conflicted.ok, false);
+  assert.strictEqual(conflicted.conflicts[0].field, 'phone');
+  assert.strictEqual(conflicted.conflicts[0].original, '+1 (555) 010-1001');
+  assert.strictEqual(conflicted.conflicts[0].current, '519-555-0103');
+  assert.strictEqual(conflicted.conflicts[0].proposed, '519-555-0104');
+  assert.strictEqual(server['members/m1'].phone, '519-555-0103');
+  const forced = commit(server, ops, Object.assign({ force: true }, ctx('edge')));
+  assert.strictEqual(forced.ok, true, JSON.stringify(forced.conflicts));
+  assert.strictEqual(server['members/m1'].phone, '519-555-0104');
+});
+
+run('service editors keep the opened baseline when a snapshot arrives first', () => {
+  const opened = sample();
+  const server = seedServer(opened);
+  const rev = { 'services/s1': server['services/s1'].revision };
+  const chrome = Model.clone(opened);
+  chrome.services[0].title = 'Chrome title';
+  assert.strictEqual(commit(server, Model.planWrites(opened, chrome, rev).ops, ctx('chrome')).ok, true);
+  const remote = Model.stateFromServerDocs(server, Model.emptyShell());
+  const edge = Model.clone(remote);
+  const session = {
+    collection: 'services',
+    id: 's1',
+    baseline: Model.clone(opened.services[0]),
+    baseRevision: rev['services/s1']
+  };
+  const submitted = Model.clone(session.baseline);
+  submitted.title = 'Edge title';
+  const index = edge.services.findIndex((service) => service.id === 's1');
+  edge.services[index] = Model.overlayChanges(edge.services[index], session.baseline, submitted);
+  const ops = Model.planWrites(remote, edge, { 'services/s1': server['services/s1'].revision }, [session]).ops;
+  const conflicted = commit(server, ops, ctx('edge'));
+  assert.strictEqual(conflicted.ok, false);
+  assert.strictEqual(conflicted.conflicts[0].field, 'title');
+  assert.strictEqual(conflicted.conflicts[0].original, 'Hope');
+  assert.strictEqual(conflicted.conflicts[0].current, 'Chrome title');
+  assert.strictEqual(conflicted.conflicts[0].proposed, 'Edge title');
+  assert.strictEqual(server['services/s1'].title, 'Chrome title');
+});
+
 run('unsaved local edit is preserved when another field arrives', () => {
   const baseline = sample().members[0];
   const latest = Model.clone(baseline);
