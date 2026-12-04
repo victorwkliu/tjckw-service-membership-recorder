@@ -597,6 +597,75 @@ run('pending users and viewers cannot modify church data', () => {
   assert.strictEqual(Model.canWrite(admin, 'migration'), true);
 });
 
+run('role visibility combines assigned roles and keeps administrators', () => {
+  const person = (status, roles) => Model.normalizeUser({ status, roles }, { uid: 'u', email: 'u@example.test' });
+  const viewer = Model.uiAccess(person('approved', ['viewer']));
+  assert.strictEqual(viewer.viewRecords, true);
+  assert.strictEqual(viewer.editMembers, false);
+  assert.strictEqual(viewer.editServices, false);
+  assert.strictEqual(viewer.recordAttendance, false);
+  assert.strictEqual(viewer.showSettings, false);
+  assert.strictEqual(viewer.legalRecords, false);
+  assert.strictEqual(viewer.memberExport, false);
+  assert.strictEqual(viewer.backupExport, false);
+  assert.strictEqual(viewer.quickAdd, false);
+
+  const membership = Model.uiAccess(person('approved', ['membershipRecorder']));
+  assert.strictEqual(membership.editMembers, true);
+  assert.strictEqual(membership.editFamilies, true);
+  assert.strictEqual(membership.editServices, false);
+  assert.strictEqual(membership.recordAttendance, false);
+  assert.strictEqual(membership.memberImport, true);
+  assert.strictEqual(membership.showSettings, false);
+  assert.strictEqual(membership.legalRecords, false);
+
+  const services = Model.uiAccess(person('approved', ['serviceRecorder']));
+  assert.strictEqual(services.editServices, true);
+  assert.strictEqual(services.editMembers, false);
+  assert.strictEqual(services.quickAdd, true);
+  assert.strictEqual(services.recordAttendance, false);
+
+  const attendance = Model.uiAccess(person('approved', ['attendanceRecorder']));
+  assert.strictEqual(attendance.recordAttendance, true);
+  assert.strictEqual(attendance.editServices, false);
+  assert.strictEqual(attendance.quickAdd, false);
+  assert.strictEqual(attendance.retrySave, true);
+
+  const combined = Model.uiAccess(person('approved', ['membershipRecorder', 'attendanceRecorder']));
+  assert.strictEqual(combined.editMembers, true);
+  assert.strictEqual(combined.recordAttendance, true);
+  assert.strictEqual(combined.editServices, false);
+  assert.strictEqual(combined.showSettings, false);
+  assert.strictEqual(combined.legalRecords, false);
+  assert.strictEqual(combined.quickAdd, true);
+
+  const serviceAndMembers = Model.uiAccess(person('approved', ['membershipRecorder', 'serviceRecorder']));
+  assert.strictEqual(serviceAndMembers.editMembers, true);
+  assert.strictEqual(serviceAndMembers.editServices, true);
+  assert.strictEqual(serviceAndMembers.recordAttendance, false);
+
+  const admin = Model.uiAccess(person('approved', ['administrator']));
+  assert.strictEqual(admin.editMembers, true);
+  assert.strictEqual(admin.editServices, true);
+  assert.strictEqual(admin.recordAttendance, true);
+  assert.strictEqual(admin.showSettings, true);
+  assert.strictEqual(admin.legalRecords, true);
+  assert.strictEqual(admin.backupExport, true);
+  assert.strictEqual(admin.memberExport, true);
+
+  const pending = Model.uiAccess(person('pending', []));
+  const disabled = Model.uiAccess(person('disabled', ['administrator']));
+  assert.strictEqual(pending.viewRecords, false);
+  assert.strictEqual(pending.editMembers, false);
+  assert.strictEqual(disabled.viewRecords, false);
+  assert.strictEqual(disabled.showSettings, false);
+  assert.strictEqual(Model.canRead(pending, 'members'), false);
+  assert.strictEqual(Model.canRead(disabled, 'boardMinutes'), false);
+  const created = Model.pendingProfile({ uid: 'new', email: 'new@example.test', displayName: 'New' }, '2026-12-04T00:00:00.000Z');
+  assert.strictEqual(created.status, 'pending');
+  assert.deepStrictEqual(created.roles, []);
+});
+
 run('import is idempotent and verifies relationships', () => {
   const incoming = sample();
   incoming.members.push({ id: 'm1', firstName: 'Dup', lastName: 'Dup', name: 'Dup Dup' });

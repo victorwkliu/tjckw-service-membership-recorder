@@ -55,6 +55,37 @@
     body.cloud-official #btnOpenFromDrive,
     body.cloud-official #driveStatus,
     body.cloud-official #driveFreshnessBanner{display:none;}
+    body.cloud-official[data-edit-services="0"] [data-edit-service],
+    body.cloud-official[data-edit-services="0"] #btnDeleteService,
+    body.cloud-official[data-edit-services="0"] #btnAddServiceType,
+    body.cloud-official[data-edit-services="0"] #sidePanel{display:none !important;}
+    body.cloud-official[data-edit-members="0"] [data-edit-member],
+    body.cloud-official[data-edit-members="0"] #btnDeleteMember,
+    body.cloud-official[data-edit-members="0"] #btnExportMembersExcel,
+    body.cloud-official[data-edit-members="0"] #memberImportUpdates,
+    body.cloud-official[data-edit-members="0"] #btnCollectMemberInfo,
+    body.cloud-official[data-edit-members="0"] #btnCreateFamily,
+    body.cloud-official[data-edit-members="0"] #btnReviewDuplicates,
+    body.cloud-official[data-edit-members="0"] #btnBulkFamily,
+    body.cloud-official[data-edit-members="0"] #memberBulkBar,
+    body.cloud-official[data-edit-members="0"] #selectAllMembers,
+    body.cloud-official[data-edit-members="0"] [data-select-member]{display:none !important;}
+    body.cloud-official[data-record-attendance="0"] #btnSaveAttendance,
+    body.cloud-official[data-record-attendance="0"] #btnAttMarkAll,
+    body.cloud-official[data-record-attendance="0"] #btnAttClearAll{display:none !important;}
+    body.cloud-official[data-show-settings="0"] #tabSettings,
+    body.cloud-official[data-show-settings="0"] #tab-settings{display:none !important;}
+    body.cloud-official[data-legal-records="0"] #memberCorporateVotingPanel,
+    body.cloud-official[data-legal-records="0"] #btnExportEligibleExcel,
+    body.cloud-official[data-legal-records="0"] #btnLegalRegisterTools,
+    body.cloud-official[data-legal-records="0"] #btnPrintReport,
+    body.cloud-official[data-legal-records="0"] #eligibleVoterKpi{display:none !important;}
+    body.cloud-official[data-backup-export="0"] #btnCloudExport,
+    body.cloud-official[data-backup-export="0"] #btnExportDatedBackup,
+    body.cloud-official[data-backup-export="0"] #btnExportUnsavedChanges,
+    body.cloud-official[data-backup-export="0"] #btnIpadExportJson,
+    body.cloud-official[data-backup-export="0"] #cloudImportPanel{display:none !important;}
+    body.cloud-official[data-quick-add="0"] #btnQuickAdd{display:none !important;}
     .tab-bar{display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;min-width:0;}
     .tab-bar-scroll{display:flex;flex:1 1 auto;flex-wrap:nowrap;gap:0.5rem;overflow-x:auto;-webkit-overflow-scrolling:touch;padding-bottom:2px;min-width:0;max-width:100%;}
     .tab-bar-scroll::-webkit-scrollbar{height:4px;}
@@ -402,7 +433,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="size-10 shrink-0 object-contain" width="40" height="40" />
         <div class="min-w-0">
           <h1 class="text-base sm:text-lg font-semibold leading-tight truncate min-w-0">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.3</div>
+          <div id="appVersion" class="text-[10px] leading-none text-slate-400" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-04.4</div>
         </div>
       </div>
       <div class="app-header-actions">
@@ -458,7 +489,7 @@
               <button class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="members">Members</button>
               <button class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="attendance">Attendance</button>
               <button class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="reports">Reports</button>
-              <button class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="settings">Settings</button>
+              <button id="tabSettings" class="tab-btn shrink-0 rounded-xl px-3 py-2 text-sm border" data-tab="settings">Settings</button>
             </div>
             <div class="flex flex-wrap items-center gap-2 min-w-0 w-full sm:w-auto">
               <button id="btnQuickAdd" class="shrink-0 rounded-xl bg-emerald-600 text-white px-3 py-2 text-sm hover:bg-emerald-700">+ Quick Add</button>
@@ -506,7 +537,7 @@
                 <button id="btnColumnOptions" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Column Options</button>
                 <button id="btnCollectMemberInfo" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Collect Info</button>
                 <button id="btnExportMembersExcel" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Export Excel</button>
-                <label class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50 cursor-pointer">
+                <label id="memberImportUpdates" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50 cursor-pointer">
                   Import Updates
                   <input id="fileMembersExcel" type="file" accept=".xlsx,.xls,.csv,.json,application/json" class="hidden" multiple />
                 </label>
@@ -649,7 +680,7 @@
                   <div class="kpi-label">Active Member:</div>
                   <div id="kpiActiveAttMembers" class="kpi-value mono">0</div>
                 </div>
-                <div class="kpi-card">
+                <div id="eligibleVoterKpi" class="kpi-card">
                   <div class="kpi-label">Eligible Voter:</div>
                   <div id="kpiEligibleVoters" class="kpi-value mono">0</div>
                 </div>
@@ -1854,7 +1885,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-04.3';
+    const APP_BUILD = '2026-12-04.4';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -2558,7 +2589,10 @@
       // Sidebar form only useful on Services (Members edit is a popup)
       const asidePanel = document.getElementById('sidePanel');
       const mainPanel = document.getElementById('mainPanel');
-      const showSide = (tab === 'services');
+      const cloudAccess = (window.ChurchCloud && ChurchCloud.isOfficialMode && ChurchCloud.isOfficialMode() && ChurchCloud.uiAccess)
+        ? ChurchCloud.uiAccess()
+        : null;
+      const showSide = tab === 'services' && (!cloudAccess || cloudAccess.editServices);
       if(asidePanel) asidePanel.classList.toggle('hidden', !showSide);
       if(mainPanel){
         mainPanel.classList.toggle('md:col-span-8', showSide);
@@ -2573,7 +2607,11 @@
       // Quick Add helps on Services / Members
       const btnQuickAdd = document.getElementById('btnQuickAdd');
       if(btnQuickAdd){
-        btnQuickAdd.classList.toggle('hidden', !(tab === 'services' || tab === 'members'));
+        const onEditorTab = tab === 'services' || tab === 'members';
+        const allowed = !cloudAccess
+          || (tab === 'services' && cloudAccess.editServices)
+          || (tab === 'members' && cloudAccess.editMembers);
+        btnQuickAdd.classList.toggle('hidden', !(onEditorTab && allowed));
       }
 
       btnCancelEdit.classList.toggle('hidden', !isEditing.service);
@@ -2940,6 +2978,11 @@
       });
     }
 
+    function canSeeLegalRecords(){
+      if(!window.ChurchCloud || !ChurchCloud.isOfficialMode || !ChurchCloud.isOfficialMode() || !ChurchCloud.uiAccess) return true;
+      return !!ChurchCloud.uiAccess().legalRecords;
+    }
+
     function renderMemberStatuses(){
       const memberStatusSelect = document.getElementById('memberStatus');
       const prevFormValue = memberStatusSelect.value;
@@ -2950,13 +2993,15 @@
       memberStatusSelect.innerHTML = options;
       if(prevFormValue && statuses.includes(prevFormValue)) memberStatusSelect.value = prevFormValue;
 
-      const voterFilters = ['__eligible_voter', '__ineligible_voter', '__needs_review_voter'];
-      const filterOpts = [
-        '<option value="">All statuses</option>',
-        '<option value="__eligible_voter">Eligible Voters</option>',
-        '<option value="__needs_review_voter">Needs Review (voting)</option>',
-        '<option value="__ineligible_voter">Not Eligible (voting)</option>'
-      ].concat(statuses.map(s => `<option value="${esc(s)}">${esc(s)}</option>`));
+      const legalRecords = canSeeLegalRecords();
+      const voterFilters = legalRecords ? ['__eligible_voter', '__ineligible_voter', '__needs_review_voter'] : [];
+      const filterOpts = ['<option value="">All statuses</option>']
+        .concat(legalRecords ? [
+          '<option value="__eligible_voter">Eligible Voters</option>',
+          '<option value="__needs_review_voter">Needs Review (voting)</option>',
+          '<option value="__ineligible_voter">Not Eligible (voting)</option>'
+        ] : [])
+        .concat(statuses.map(s => `<option value="${esc(s)}">${esc(s)}</option>`));
       memberFilterStatus.innerHTML = filterOpts.join('');
       if(prevFilterValue && (statuses.includes(prevFilterValue) || voterFilters.includes(prevFilterValue))){
         memberFilterStatus.value = prevFilterValue;
@@ -3361,7 +3406,9 @@
 
     // Shared dataset for on-screen Membership Report and Print Report (same filters/columns/sort).
     function buildMembershipReportModel(){
-      const filter = document.getElementById('voterFilterStatus')?.value || 'all';
+      const selectedFilter = document.getElementById('voterFilterStatus')?.value || 'all';
+      const legalRecords = canSeeLegalRecords();
+      const filter = !legalRecords && selectedFilter === 'eligible' ? 'all' : selectedFilter;
       const reportCols = state.voterReportColumns || defaults().voterReportColumns;
       const todayStr = todayLocalISO();
       const anchorAGM = getMostRecentAgm();
@@ -3374,9 +3421,9 @@
       // True Seekers: omit Age|Attendance, Voting Eligibility, Period (ineligible for corporate voting).
       // Visiting Members: also omit Attendance % (not used for visiting membership).
       const showAttendance = reportCols.attendance !== false && filter !== 'visiting';
-      const showChecks = reportCols.checks !== false && filter !== 'trueseekers' && filter !== 'visiting';
-      const showEligibility = reportCols.eligibility !== false && filter !== 'trueseekers' && filter !== 'visiting';
-      const showPeriod = reportCols.period !== false && filter !== 'trueseekers' && filter !== 'visiting';
+      const showChecks = legalRecords && reportCols.checks !== false && filter !== 'trueseekers' && filter !== 'visiting';
+      const showEligibility = legalRecords && reportCols.eligibility !== false && filter !== 'trueseekers' && filter !== 'visiting';
+      const showPeriod = legalRecords && reportCols.period !== false && filter !== 'trueseekers' && filter !== 'visiting';
       if(showAttendance) columns.push({ key: 'attendance', label: 'Attendance %' });
       if(showChecks) columns.push({ key: 'checks', label: 'Age | Attendance' });
       if(showEligibility) columns.push({ key: 'eligibility', label: 'Voting Eligibility' });

@@ -86,6 +86,7 @@ function docsSnap(docs, changeType) {
 }
 
 function installClient(options) {
+  options = options || {};
   const elements = new Map();
   const toasts = [];
   let state = ChurchModel.emptyShell();
@@ -101,21 +102,28 @@ function installClient(options) {
     head: element(),
     body: element()
   };
-  const approved = {
-    exists: true,
-    id: 'user-1',
-    data() {
-      return {
-        uid: 'user-1',
-        email: 'recorder@example.test',
-        displayName: 'Recorder',
-        status: 'approved',
-        roles: ['administrator'],
-        revision: 1
-      };
-    }
-  };
   const listeners = [];
+  const userDocListeners = [];
+  const authCallbacks = [];
+  let signedIn = options.currentUser || { uid: 'user-1', email: 'recorder@example.test', displayName: 'Recorder' };
+  options.currentUser = signedIn;
+  function profileSnap() {
+    const current = options.currentUser || signedIn || { uid: 'user-1' };
+    const profile = options.profile || {
+      email: current.email || 'recorder@example.test',
+      displayName: current.displayName || 'Recorder',
+      status: 'approved',
+      roles: ['administrator'],
+      revision: 1
+    };
+    const uid = current.uid || profile.uid || 'user-1';
+    return {
+      exists: !options.profileMissing,
+      id: uid,
+      data() { return Object.assign({ uid }, profile); }
+    };
+  }
+  const approved = profileSnap();
   const db = {
     app: { options: { projectId: 'demo-tjckw-recorder' } },
     useEmulator() {},
@@ -123,9 +131,10 @@ function installClient(options) {
       const query = {
         where() { return query; },
         async get() { return emptySnap(); },
-        onSnapshot(success) {
-          listeners.push({ name, success });
-          const seeded = options && options.seed && options.seed[name];
+        onSnapshot(success, error) {
+          const listener = { name, success, error };
+          listeners.push(listener);
+          const seeded = options.seed && options.seed[name];
           success(Array.isArray(seeded) ? docsSnap(seeded) : emptySnap());
           return function unsubscribe() {};
         },
@@ -134,18 +143,39 @@ function installClient(options) {
           return {
             path,
             id,
-            onSnapshot(success) {
-              if (options && options.seed) success(name === 'users' ? approved : emptySnap());
-              else success(approved);
+            onSnapshot(success, error) {
+              if (name === 'users') {
+                const item = { success, error };
+                userDocListeners.push(item);
+                success(profileSnap());
+                return function unsubscribe() {
+                  const index = userDocListeners.indexOf(item);
+                  if (index >= 0) userDocListeners.splice(index, 1);
+                };
+              }
+              const listener = { name, success, error };
+              listeners.push(listener);
+              success(options.seed ? emptySnap() : approved);
               return function unsubscribe() {};
             },
             async get() {
-              if (options && options.store && options.store.has(path)) {
+              if (options.profileMissing && name === 'users') return emptySnap();
+              if (options.store && options.store.has(path)) {
                 const data = options.store.get(path);
                 return { exists: true, data() { return data; } };
               }
-              if (options && options.seed && name !== 'users') return emptySnap();
+              if (options.seed && name !== 'users') return emptySnap();
+              if (name === 'users') return profileSnap();
               return approved;
+            },
+            async set(data) {
+              options.createdProfiles = options.createdProfiles || [];
+              options.createdProfiles.push({ path, data });
+              if (name === 'users') {
+                options.profile = data;
+                options.profileMissing = false;
+              }
+              if (options.store) options.store.set(path, data);
             }
           };
         }
@@ -176,12 +206,17 @@ function installClient(options) {
   }
   function authApi() {
     return {
-      currentUser: options && options.currentUser,
+      get currentUser() { return signedIn; },
       useEmulator() {},
       onAuthStateChanged(callback) {
-        callback({ uid: 'user-1', email: 'recorder@example.test', displayName: 'Recorder' });
+        authCallbacks.push(callback);
+        callback(signedIn);
       },
-      async signOut() {}
+      async signOut() {
+        signedIn = null;
+        options.currentUser = null;
+        for (const callback of authCallbacks) await callback(null);
+      }
     };
   }
   authApi.GoogleAuthProvider = function GoogleAuthProvider() {};
@@ -238,7 +273,31 @@ function installClient(options) {
       for (const listener of listeners) {
         if (listener.name === name) listener.success(docsSnap(docs, 'modified'));
       }
-    }
+    },
+    emitProfile(profile) {
+      options.profile = profile;
+      options.profileMissing = false;
+      const snap = profileSnap();
+      for (const item of userDocListeners) item.success(snap);
+    },
+    failListeners(name, err) {
+      for (const listener of listeners) {
+        if (listener.name === name && listener.error) listener.error(err);
+      }
+    },
+    async signInAs(firebaseUser, profile) {
+      signedIn = firebaseUser;
+      options.currentUser = firebaseUser;
+      if (profile === null) {
+        options.profileMissing = true;
+        options.profile = null;
+      } else if (profile) {
+        options.profile = profile;
+        options.profileMissing = false;
+      }
+      for (const callback of authCallbacks) await callback(firebaseUser);
+    },
+    createdProfiles: () => options.createdProfiles || []
   };
 }
 
@@ -317,10 +376,17 @@ async function main() {
   assert.ok(html.includes("pinEditSession('services', merged.id, serviceEditBaseline)"));
   assert.ok(html.includes('syncOpenAttendanceEditor()'));
   assert.ok(html.includes('ChurchModel.syncAttendanceEditor'));
+  assert.ok(html.includes('data-edit-services="0"'));
+  assert.ok(html.includes('id="tabSettings"'));
+  assert.ok(html.includes('id="memberImportUpdates"'));
+  assert.ok(html.includes('ChurchCloud.uiAccess'));
+  assert.ok(html.includes('function canSeeLegalRecords()'));
+  assert.ok(html.includes('Build 2026-12-04.4'));
   await attendanceBrowserTest();
   await concurrentEditBrowserTest();
   await repeatedConflictBrowserTest();
   await liveAttendanceEditorTest();
+  await roleVisibilityBrowserTest();
 }
 
 async function attendanceBrowserTest() {
@@ -991,6 +1057,239 @@ async function liveAttendanceEditorTest() {
   assert.deepStrictEqual(editorChecks(keeping.chrome), ['member-b']);
   assert.strictEqual(keeping.edge.attendanceEditor.order.join(','), unsavedOrder);
   console.log('ok - an unsaved attendance selection survives a remote snapshot and both editors converge');
+}
+
+function roleProfile(status, roles) {
+  return {
+    email: 'person@example.test',
+    displayName: 'Person',
+    status,
+    roles,
+    revision: 1
+  };
+}
+
+const roleMemberSeed = {
+  members: [{
+    id: 'm1',
+    firstName: 'Test',
+    lastName: 'Member',
+    name: 'Test Member',
+    status: 'Active',
+    membershipCategory: 'Member',
+    revision: 1
+  }]
+};
+
+async function bootRole(profile, extra) {
+  const harness = installClient(Object.assign({
+    profile,
+    seed: roleMemberSeed
+  }, extra || {}));
+  await bootCloud(harness);
+  harness.context.ChurchCloud.applyRoleGuards();
+  return harness;
+}
+
+function hidden(harness, id) {
+  return harness.context.document.getElementById(id).classList.contains('hidden');
+}
+
+function assertNoPermissionError(harness) {
+  const error = harness.elements.get('cloudErrorLine');
+  const detail = harness.elements.get('authGateDetail');
+  const message = harness.elements.get('authGateMessage');
+  assert.ok(!/permission/i.test(error.textContent || ''), error.textContent);
+  assert.ok(!/permission/i.test(detail.textContent || ''), detail.textContent);
+  assert.ok(!/permission/i.test(message.textContent || ''), message.textContent);
+}
+
+async function roleVisibilityBrowserTest() {
+  const viewer = await bootRole(roleProfile('approved', ['viewer']));
+  assert.strictEqual(viewer.getState().members.length, 1);
+  assert.strictEqual(viewer.context.ChurchCloud.uiAccess().viewRecords, true);
+  assert.strictEqual(hidden(viewer, 'btnDeleteService'), true);
+  assert.strictEqual(hidden(viewer, 'btnQuickAdd'), true);
+  assert.strictEqual(hidden(viewer, 'tabSettings'), true);
+  assert.strictEqual(hidden(viewer, 'btnSaveAttendance'), true);
+  assert.strictEqual(hidden(viewer, 'btnAttMarkAll'), true);
+  assert.strictEqual(hidden(viewer, 'btnAttClearAll'), true);
+  assert.strictEqual(hidden(viewer, 'btnExportMembersExcel'), true);
+  assert.strictEqual(hidden(viewer, 'memberImportUpdates'), true);
+  assert.strictEqual(hidden(viewer, 'btnCollectMemberInfo'), true);
+  assert.strictEqual(hidden(viewer, 'cloudImportPanel'), true);
+  assert.strictEqual(hidden(viewer, 'btnCloudExport'), true);
+  assert.strictEqual(hidden(viewer, 'btnExportEligibleExcel'), true);
+  assert.strictEqual(hidden(viewer, 'btnLegalRegisterTools'), true);
+  assert.strictEqual(hidden(viewer, 'btnPrintReport'), true);
+  assert.strictEqual(hidden(viewer, 'memberCorporateVotingPanel'), true);
+  assert.strictEqual(hidden(viewer, 'eligibleVoterKpi'), true);
+  assert.strictEqual(hidden(viewer, 'btnPrintReportServices'), false);
+  assert.strictEqual(hidden(viewer, 'btnPrintReportEssc'), false);
+  assert.strictEqual(hidden(viewer, 'memberFilterStatus'), false);
+  assert.strictEqual(viewer.context.document.body.dataset.editServices, '0');
+  assert.strictEqual(viewer.context.document.body.dataset.showSettings, '0');
+  assertNoPermissionError(viewer);
+  console.log('ok - a viewer sees lists and permitted reports without editing controls');
+
+  const serviceRecorder = await bootRole(roleProfile('approved', ['serviceRecorder']));
+  assert.strictEqual(hidden(serviceRecorder, 'btnDeleteService'), false);
+  assert.strictEqual(hidden(serviceRecorder, 'btnQuickAdd'), false);
+  assert.strictEqual(hidden(serviceRecorder, 'btnExportMembersExcel'), true);
+  assert.strictEqual(hidden(serviceRecorder, 'btnSaveAttendance'), true);
+  assert.strictEqual(hidden(serviceRecorder, 'tabSettings'), true);
+  assert.strictEqual(hidden(serviceRecorder, 'btnLegalRegisterTools'), true);
+
+  const attendanceRecorder = await bootRole(roleProfile('approved', ['attendanceRecorder']));
+  assert.strictEqual(hidden(attendanceRecorder, 'btnSaveAttendance'), false);
+  assert.strictEqual(hidden(attendanceRecorder, 'btnAttMarkAll'), false);
+  assert.strictEqual(hidden(attendanceRecorder, 'btnDeleteService'), true);
+  assert.strictEqual(hidden(attendanceRecorder, 'btnQuickAdd'), true);
+  assert.strictEqual(hidden(attendanceRecorder, 'btnExportMembersExcel'), true);
+  assert.strictEqual(hidden(attendanceRecorder, 'tabSettings'), true);
+
+  const membership = await bootRole(roleProfile('approved', ['membershipRecorder']));
+  assert.strictEqual(hidden(membership, 'btnExportMembersExcel'), false);
+  assert.strictEqual(hidden(membership, 'memberImportUpdates'), false);
+  assert.strictEqual(hidden(membership, 'btnDeleteService'), true);
+  assert.strictEqual(hidden(membership, 'btnSaveAttendance'), true);
+  assert.strictEqual(hidden(membership, 'btnQuickAdd'), true);
+  assert.strictEqual(hidden(membership, 'tabSettings'), true);
+  assert.strictEqual(hidden(membership, 'btnLegalRegisterTools'), true);
+
+  const both = await bootRole(roleProfile('approved', ['membershipRecorder', 'attendanceRecorder']));
+  assert.strictEqual(both.context.ChurchCloud.uiAccess().editMembers, true);
+  assert.strictEqual(both.context.ChurchCloud.uiAccess().recordAttendance, true);
+  assert.strictEqual(both.context.ChurchCloud.uiAccess().editServices, false);
+  assert.strictEqual(hidden(both, 'btnExportMembersExcel'), false);
+  assert.strictEqual(hidden(both, 'btnSaveAttendance'), false);
+  assert.strictEqual(hidden(both, 'btnDeleteService'), true);
+  assert.strictEqual(hidden(both, 'tabSettings'), true);
+  assert.strictEqual(hidden(both, 'btnCloudExport'), true);
+
+  const serviceAndMembers = await bootRole(roleProfile('approved', ['membershipRecorder', 'serviceRecorder']));
+  assert.strictEqual(hidden(serviceAndMembers, 'btnDeleteService'), false);
+  assert.strictEqual(hidden(serviceAndMembers, 'btnExportMembersExcel'), false);
+  assert.strictEqual(hidden(serviceAndMembers, 'btnQuickAdd'), false);
+  assert.strictEqual(hidden(serviceAndMembers, 'btnSaveAttendance'), true);
+  assert.strictEqual(hidden(serviceAndMembers, 'tabSettings'), true);
+
+  const admin = await bootRole(roleProfile('approved', ['administrator']));
+  assert.strictEqual(hidden(admin, 'tabSettings'), false);
+  assert.strictEqual(hidden(admin, 'btnDeleteService'), false);
+  assert.strictEqual(hidden(admin, 'btnSaveAttendance'), false);
+  assert.strictEqual(hidden(admin, 'btnExportMembersExcel'), false);
+  assert.strictEqual(hidden(admin, 'btnQuickAdd'), false);
+  assert.strictEqual(hidden(admin, 'btnLegalRegisterTools'), false);
+  assert.strictEqual(hidden(admin, 'btnCloudExport'), false);
+  assert.strictEqual(hidden(admin, 'cloudImportPanel'), false);
+  assert.strictEqual(admin.context.document.body.dataset.showSettings, '1');
+  console.log('ok - recorder roles combine and administrators keep assigned controls');
+
+  const pending = await bootRole(roleProfile('pending', []));
+  assert.strictEqual(pending.getState().members.length, 0);
+  assert.ok(/not approved/i.test(pending.elements.get('authGateMessage').textContent));
+  assert.strictEqual(pending.elements.get('authGate').classList.contains('hidden'), false);
+  assert.strictEqual(hidden(pending, 'btnDeleteService'), true);
+  assert.strictEqual(hidden(pending, 'tabSettings'), true);
+  assertNoPermissionError(pending);
+
+  const disabled = await bootRole(roleProfile('disabled', ['administrator']));
+  assert.strictEqual(disabled.getState().members.length, 0);
+  assert.ok(/disabled/i.test(disabled.elements.get('authGateMessage').textContent));
+  assert.strictEqual(hidden(disabled, 'btnQuickAdd'), true);
+  assertNoPermissionError(disabled);
+  console.log('ok - pending and disabled accounts cannot see church records');
+
+  const fresh = installClient({ profileMissing: true, seed: roleMemberSeed, store: new Map() });
+  await bootCloud(fresh);
+  const created = fresh.createdProfiles();
+  assert.strictEqual(created.length, 1);
+  assert.strictEqual(created[0].data.status, 'pending');
+  assert.deepStrictEqual(created[0].data.roles, []);
+  assert.strictEqual(fresh.getState().members.length, 0);
+  assert.ok(/not approved/i.test(fresh.elements.get('authGateMessage').textContent));
+  fresh.emitProfile(roleProfile('approved', ['viewer']));
+  await flush();
+  assert.strictEqual(fresh.getState().members.length, 1);
+  fresh.context.ChurchCloud.applyRoleGuards();
+  assert.strictEqual(hidden(fresh, 'btnDeleteService'), true);
+  assert.strictEqual(hidden(fresh, 'tabSettings'), true);
+  assert.strictEqual(fresh.elements.get('authGate').classList.contains('hidden'), true);
+  assert.strictEqual(fresh.elements.get('authGateDetail').textContent, '');
+  assert.strictEqual(fresh.createdProfiles().length, 1);
+  console.log('ok - a new account stays pending until an administrator approves viewer access');
+
+  const session = await bootRole(roleProfile('approved', ['administrator']));
+  assert.strictEqual(session.getState().members.length, 1);
+  session.context.window.__churchConflicts = [{ field: 'phone' }];
+  session.context.window.__churchImportJson = { members: [] };
+  const dialog = (id) => session.context.document.getElementById(id);
+  dialog('conflictModal').classList.remove('hidden');
+  dialog('helpModal').classList.remove('hidden');
+  dialog('modal').classList.remove('hidden');
+  dialog('memberEditOverlay').classList.remove('hidden');
+  dialog('authGateDetail').textContent = 'Google sign-in did not finish.';
+  await session.context.ChurchCloud.signOut();
+  await flush();
+  assert.strictEqual(session.getState().members.length, 0);
+  assert.strictEqual(dialog('authGate').classList.contains('hidden'), false);
+  assert.strictEqual(dialog('conflictModal').classList.contains('hidden'), true);
+  assert.strictEqual(dialog('helpModal').classList.contains('hidden'), true);
+  assert.strictEqual(dialog('modal').classList.contains('hidden'), true);
+  assert.strictEqual(dialog('memberEditOverlay').classList.contains('hidden'), true);
+  assert.strictEqual(session.context.window.__churchConflicts.length, 0);
+  assert.strictEqual(session.context.window.__churchImportJson, null);
+  assertNoPermissionError(session);
+  session.failListeners('members', { code: 'permission-denied', message: 'Missing or insufficient permissions.' });
+  assertNoPermissionError(session);
+  assert.strictEqual(session.elements.get('cloudErrorLine').textContent, '');
+  console.log('ok - sign-out clears church records and ignores permission errors');
+
+  const switching = await bootRole(roleProfile('approved', ['administrator']));
+  switching.elements.get('authGateDetail').textContent = 'popup closed by user';
+  switching.elements.get('cloudErrorLine').textContent = 'popup closed by user';
+  await switching.signInAs(
+    { uid: 'viewer-1', email: 'view@example.test', displayName: 'Viewer' },
+    roleProfile('approved', ['viewer'])
+  );
+  await flush();
+  assert.strictEqual(switching.getState().members.some((member) => member.id === 'm1'), true);
+  switching.context.ChurchCloud.applyRoleGuards();
+  assert.strictEqual(hidden(switching, 'btnDeleteService'), true);
+  assert.strictEqual(hidden(switching, 'tabSettings'), true);
+  assert.strictEqual(switching.elements.get('authGateDetail').textContent, '');
+  assert.strictEqual(switching.elements.get('cloudErrorLine').textContent, '');
+  assert.strictEqual(switching.elements.get('authGate').classList.contains('hidden'), true);
+
+  await switching.signInAs(null);
+  await flush();
+  assert.strictEqual(switching.getState().members.length, 0);
+  assert.strictEqual(switching.elements.get('authGate').classList.contains('hidden'), false);
+  assertNoPermissionError(switching);
+  switching.failListeners('members', { code: 'permission-denied', message: 'Missing or insufficient permissions.' });
+  assert.strictEqual(switching.elements.get('cloudErrorLine').textContent, '');
+  console.log('ok - account switching clears the previous church records and stale sign-in errors');
+
+  const live = await bootRole(roleProfile('approved', ['administrator']));
+  assert.strictEqual(live.getState().members.length, 1);
+  live.emitProfile(roleProfile('disabled', []));
+  await flush();
+  assert.strictEqual(live.getState().members.length, 0);
+  assert.ok(/disabled/i.test(live.elements.get('authGateMessage').textContent));
+  assert.strictEqual(live.elements.get('authGate').classList.contains('hidden'), false);
+  live.failListeners('services', { code: 'permission-denied', message: 'Missing or insufficient permissions.' });
+  live.failListeners('members', { code: 'permission-denied', message: 'Missing or insufficient permissions.' });
+  assertNoPermissionError(live);
+  live.emitProfile(roleProfile('approved', ['viewer']));
+  await flush();
+  assert.strictEqual(live.getState().members.length, 1);
+  live.context.ChurchCloud.applyRoleGuards();
+  assert.strictEqual(hidden(live, 'btnDeleteService'), true);
+  assert.strictEqual(hidden(live, 'tabSettings'), true);
+  assert.strictEqual(live.elements.get('authGate').classList.contains('hidden'), true);
+  assert.strictEqual(live.elements.get('authGateDetail').textContent, '');
+  console.log('ok - revoking access while the app is open clears records without a permission error');
 }
 
 main().catch((err) => {

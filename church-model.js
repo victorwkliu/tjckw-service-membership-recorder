@@ -1063,6 +1063,51 @@
     return (ops || []).filter((op) => !canWriteFields(user, op.collection, Object.keys(op.fields || {})));
   }
 
+  function blankUiAccess() {
+    return {
+      viewRecords: false,
+      editMembers: false,
+      editServices: false,
+      editFamilies: false,
+      recordAttendance: false,
+      showSettings: false,
+      legalRecords: false,
+      backupExport: false,
+      memberExport: false,
+      memberImport: false,
+      quickAdd: false,
+      retrySave: false
+    };
+  }
+
+  /**
+   * What the signed-in person may see or operate. Multiple roles combine.
+   * Administrators keep every assigned capability. Hiding a control is not
+   * the security boundary; Firestore rules still have to allow the read or write.
+   */
+  function uiAccess(user) {
+    if (!userIsApproved(user)) return blankUiAccess();
+    const admin = isAdmin(user);
+    const editMembers = canWrite(user, 'members');
+    const editServices = canWrite(user, 'services');
+    const editFamilies = canWrite(user, 'families');
+    const recordAttendance = canWrite(user, 'attendance');
+    return {
+      viewRecords: true,
+      editMembers,
+      editServices,
+      editFamilies,
+      recordAttendance,
+      showSettings: admin,
+      legalRecords: admin,
+      backupExport: admin,
+      memberExport: editMembers,
+      memberImport: editMembers,
+      quickAdd: editMembers || editServices,
+      retrySave: admin || editMembers || editServices || recordAttendance
+    };
+  }
+
   function normalizeUser(raw, auth) {
     const roles = Array.isArray(raw && raw.roles) ? raw.roles.filter((role) => ROLE_LIST.includes(role)) : [];
     return {
@@ -1450,6 +1495,7 @@
     canWriteFields,
     canAppendAudit,
     deniedOps,
+    uiAccess,
     isAdmin,
     userIsApproved,
     normalizeUser,
