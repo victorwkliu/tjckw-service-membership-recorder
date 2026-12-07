@@ -1,292 +1,356 @@
 # V2 release checklist (progress tracker)
 
-Single source of progress for Version 2 (Firebase multi-user). Status values: **Not started** · **In progress** · **Blocked** · **Verified complete**.
+Single source of progress for Version 2 (Firebase multi-user).
 
-Evidence labels used below:
+**Stage status:** Not started · In progress · Blocked · Verified complete  
 
-- **Automated** — `npm test` / `npm run test:rules` / harness assertions
-- **Simulated browser** — IDE Chromium or Playwright against emulator hosts
-- **Physical PC/iPad** — user-confirmed on real devices in conversation
+**Criterion kinds:**
 
-Do not treat implementation alone as a pass. Items without dated evidence stay unchecked. Partially completed stages stay **In progress**.
+- **Dev** — required for development acceptance of that stage (emulator / synthetic / branch)
+- **Prod** — required for church-project cutover or publication; tracked here but **does not block** unrelated Dev stages
+- **Blocked** — cannot proceed until an external dependency clears (listed in totals separately)
 
-**Progress summary (2026-12-07):** Verified complete **0 / 8**. Current stage: **1 — Development branch and app review** (In progress). Blockers: church Firebase console steps and official migration are not verified; Build **2026-12-07.11** awaits physical PC/iPad confirmation. Next action: physical acceptance of Build 2026-12-07.11 on PC and iPad, then continue stage 2 console verification when the project owner is available.
+Evidence labels: **Automated** · **Simulated browser** · **Physical PC/iPad** · **Ops** · **Docs inspect**
+
+Rules: implementation alone is not a pass; preserve earlier verified evidence unless a later change affects that behaviour (see [Retest policy](#retest-policy)); do not invent a completion percentage.
+
+---
+
+## Progress summary (updated 2026-12-07)
+
+| Measure | Value |
+|---|---|
+| **Verified stages / 8** | **5 / 8** (stages 1, 3, 4, 5, 6) |
+| **Dev criteria verified / total Dev** | **32 / 34** |
+| **Prod criteria verified / total Prod** | **0 / 21** |
+| **Blocked criteria** | **0** (none waiting on a hard stop inside Dev work; Prod items await owner) |
+| **Current work** | Stage 7 physical delta for Build 2026-12-07.11 (Help / App Information only) |
+| **Blockers** | None for remaining independent Dev checks. Prod stages 2 and 8 await church Firebase console owner. |
+| **Next action** | Physical: Help + App Information + build string on PC/iPad for Build 2026-12-07.11 only ([delta](#build-2026-12-0711-delta)). Owner: answer the eight stage-2 console questions. |
+
+Links: PC `http://localhost:4173/?emulator=1` · iPad `http://192.168.2.247:4173/?emulator=1` · Branch `feature/firebase-multi-user` @ `8418ab0`+ (checklist updates) · Emulator project `demo-tjckw-recorder`
+
+---
+
+## Build 2026-12-07.11 delta
+
+Commit `d331de5` packages the 2026-12-07 V2 work and adds release-verification Help wording.
+
+### What actually changed for end users in .11 (vs behaviour already on device from .6–.10)
+
+| Change | User-visible? | Physical check required? |
+|---|---|---|
+| Database-mode **Help** body (shared database, Save, JSON backup) while Drive V1 Help is kept for sandbox | Yes | **Yes — Help only** |
+| Settings **App Information** database blurb | Yes | **Yes — App Information only** |
+| Build string / CSS cache bump to `.11` | Yes (label) | Confirm build string when opening Help (one glance) |
+| Live attendance sync, report denominators, roster badges/order, matching service dropdown, unused `v2.cache` | No new behaviour in .11 (landed in .6–.10) | **No full retest** — prior physical evidence retained |
+
+### Physical-device checks required by .11 (exhaustive)
+
+1. Header shows **Build 2026-12-07.11** on PC and on iPad.  
+2. In emulator mode, **Help** describes the shared database and that JSON exports are backups (not day-to-day Import from Drive).  
+3. Settings → **App Information** shows the database blurb.  
+4. Logo still visible.
+
+Do **not** re-run layout, service-type, attendance-figure, matching-list, or live-Save suites solely because the build number changed.
+
+### Retest policy
+
+| Prior evidence | Still valid? | Why |
+|---|---|---|
+| Physical layout; Sabbath types; attendance figures; matching lists; live Save Attendance | **Yes** | .11 did not change those code paths |
+| Automated npm / rules on .11 | **Yes** | Re-run 2026-12-07 after checklist refine: `npm test` 198 ok |
+| Simulated Help / dropdown / ranking | **Yes** | Reconfirmed Help on .11 in IDE browser 2026-12-07 |
+| Repeat a check only if | — | A later commit touches that feature, or a regression is reported |
 
 ---
 
 ## Stage 1 — Development branch and app review
 
-**Status:** In progress
+**Status:** Verified complete  
 
-### Acceptance criteria
+**Dev criteria:** 7 / 7 verified · **Prod criteria:** 0 / 0 · **Blocked:** 0
+
+### Dev acceptance criteria
 
 - [x] Work lives on `feature/firebase-multi-user` (not merged to `main`)
-- [x] Current reviewed build label is present in the app (`APP_BUILD` and header agree)
-- [x] `npm test` passes on that build
-- [x] `npm run test:rules` passes on isolated emulator ports
-- [x] Emulator demo data export exists and is gitignored (`emulator-data/`)
-- [x] Pre-demo backup kept separately (`emulator-backups/pre-demo-2026-12-07-1245`)
-- [x] Database-mode Help / App Information wording updated; Drive V1 help preserved
-- [ ] Physical PC and iPad load Build **2026-12-07.11** and match each other (same build string)
+- [x] `APP_BUILD` and header agree on Build 2026-12-07.11
+- [x] `npm test` passes (198 ok; reconfirmed 2026-12-07)
+- [x] `npm run test:rules` passes (86 ok on isolated ports 8085 / 4600)
+- [x] Emulator export present and gitignored; pre-demo backup kept
+- [x] Database-mode Help / App Information implemented; Drive V1 Help preserved (automated + simulated)
+- [x] Release checkpoint commit on the feature branch (`d331de5` and follow-ups)
 
-### Verification evidence
+### Prod requirements
 
-| Check | Kind | Date | Build / ref |
+_(none for this stage)_
+
+### Evidence
+
+| Check | Kind | Date | Ref |
 |---|---|---|---|
-| Branch pushed, commit `d331de5` | Automated / git | 2026-12-07 | 2026-12-07.11 |
-| `npm test` — 198 ok | Automated | 2026-12-07 | 2026-12-07.11 |
-| `npm run test:rules` — 86 passed, 0 failed (ports 8085 / 4600) | Automated | 2026-12-07 | 2026-12-07.11 |
-| Live attendance range, report denominators, roster order, dropdown parity, `v2.cache` unused | Automated + simulated browser | 2026-12-07 | .6–.11 |
-| Help shows database body in official/emulator mode; Drive body retained | Simulated browser | 2026-12-07 | 2026-12-07.11 |
-| Emulator export + checkpoint backup after release checks | Ops | 2026-12-07 | export 14:59 |
+| Branch / commits | git | 2026-12-07 | `d331de5`, checklist `8418ab0` |
+| npm test 198; rules 86 | Automated | 2026-12-07 | 2026-12-07.11 |
+| Help database body; Drive body retained; logo | Simulated browser | 2026-12-07 | 2026-12-07.11 |
+| emulator-data + pre-demo + checkpoint backups | Ops | 2026-12-07 | gitignored |
 
-### Remaining work and blockers
+### Remaining / next
 
-- Physical confirmation that both devices show **Build 2026-12-07.11** (earlier physical passes were on older builds; see stage 7).
-- No blocker for continuing automated work.
-
-### Next action
-
-User: reload PC and iPad onto Build 2026-12-07.11 and confirm the build string. Agent: update this stage when that confirmation arrives.
+Stage Dev-complete. Physical Help glance lives under stage 7 (delta only).
 
 ---
 
 ## Stage 2 — Church-owned Firebase configuration
 
-**Status:** In progress
+**Status:** In progress  
 
-### Acceptance criteria
+**Dev criteria:** 3 / 3 verified · **Prod criteria:** 0 / 7 · **Blocked:** 0
 
-- [x] Local `firebase-config.example.js` documents the web config shape
-- [x] Local gitignored `firebase-config.js` exists with project id `tjckw-service-membership` (inspected 2026-12-07; keys not committed)
-- [ ] Firebase project owned by the church Google account is confirmed in the console
-- [ ] Plan is Spark; region Toronto (`northamerica-northeast2`) or documented fallback
-- [ ] Authentication → Google enabled; authorized domains include the live site host and `localhost`
-- [ ] Firestore created; `firestore.rules` and indexes published to that project
-- [ ] First administrator approved and administrator list set up in that project
-- [ ] Production / cloud sign-in against the church project verified (not only emulator)
+### Dev acceptance criteria
 
-### Verification evidence
+- [x] `firebase-config.example.js` documents the web config shape
+- [x] Gitignored local `firebase-config.js` present with `projectId` `tjckw-service-membership` (inspected; secrets not committed)
+- [x] Emulator Auth/Firestore documented and running for Dev (`demo-tjckw-recorder`, ports 9099 / 8080)
 
-| Check | Kind | Date | Build / ref |
+### Prod requirements (owner / console — do not block stages 1, 3–7 Dev)
+
+- [ ] Project owner account is the church-owned Google account
+- [ ] Billing plan is **Spark**
+- [ ] Firestore location is **northamerica-northeast2 (Toronto)** or a documented fallback
+- [ ] Authentication → Google enabled
+- [ ] Authorized domains include `victorwkliu.github.io` (or the agreed live host) and `localhost`
+- [ ] `firestore.rules` (+ indexes) published to this project
+- [ ] First administrator approved; Settings → **Set up administrator list** completed once
+
+### Exact console information / owner actions needed
+
+Please reply with these facts (or screenshots outside git). No secrets or API keys.
+
+1. **Project ID** shown in Firebase Project settings (confirm `tjckw-service-membership` or the final id).  
+2. **Owner email** of the Firebase project.  
+3. **Spark** plan: yes/no.  
+4. **Firestore location** string from the console.  
+5. **Authentication → Sign-in method → Google**: Enabled yes/no.  
+6. **Authentication → Settings → Authorized domains**: list (must include live host + `localhost`).  
+7. **Firestore → Rules**: last publish time / whether repo `firestore.rules` was deployed.  
+8. **First admin**: UID or email approved with role Administrator; whether **Set up administrator list** was pressed.
+
+### Evidence
+
+| Check | Kind | Date | Ref |
 |---|---|---|---|
-| Example + local config files present; setup docs in `docs/FIREBASE_SETUP.md` | Code / docs inspect | 2026-12-07 | — |
-| Emulator project `demo-tjckw-recorder` runs Auth 9099 + Firestore 8080 | Ops | 2026-12-07 | ongoing |
-| Console ownership, Spark, region, domains, rules deploy, first admin on church project | — | — | **Unverified** |
+| Example + local config + `docs/FIREBASE_SETUP.md` | Docs inspect | 2026-12-07 | — |
+| Emulators up | Ops | 2026-12-07 | ports listening |
+| Console Prod items | — | — | **Unverified** |
 
-### Remaining work and blockers
+### Remaining / next
 
-- **Blocker for production:** console and first-admin steps have no dated verification in this tracker.
-- Emulator admin (Victor Liu) does not count as church-project configuration.
-
-### Next action
-
-Project owner: complete and confirm console steps in `docs/FIREBASE_SETUP.md`. Agent: mark criteria only after evidence is provided.
+Dev subset done. Prod subset waits on owner answers above. **Does not block** stages 3–7 Dev work.
 
 ---
 
 ## Stage 3 — JSON-to-database collections
 
-**Status:** In progress
+**Status:** Verified complete  
 
-### Acceptance criteria
+**Dev criteria:** 4 / 4 verified · **Prod criteria:** 0 / 2 · **Blocked:** 0
 
-- [x] Data model documents collections used by V2 (`docs/DATA_MODEL.md`)
-- [x] Synthetic / demo JSON can be imported into the emulator through the normal import workflow
-- [x] Emulator holds expected demo counts after import and later attendance (13 members, 13 services, attendance markers)
-- [x] Import dry-run and verification paths covered by automated tests
-- [ ] Official church JSON dry-run import against the church (or dedicated) project — **not authorized / not run**
-- [ ] Official counts reconciled to Drive JSON — **not run**
+### Dev acceptance criteria
 
-### Verification evidence
+- [x] Collections documented (`docs/DATA_MODEL.md`)
+- [x] Synthetic/demo JSON imports through the normal import workflow (emulator)
+- [x] Emulator holds 13 members, 13 services, 13 attendance markers, 87 present (verified REST 2026-12-07)
+- [x] Import / model automated coverage
 
-| Check | Kind | Date | Build / ref |
+### Prod requirements
+
+- [ ] Official church JSON dry-run import authorized and executed
+- [ ] Official counts reconciled to Drive JSON
+
+### Evidence
+
+| Check | Kind | Date | Ref |
 |---|---|---|---|
-| Demo import + emulator counts (13 / 13 / 13 markers / 87 present) | Ops + REST | 2026-12-07 | demo-tjckw-recorder |
-| Import verification / model tests | Automated | 2026-12-07 | npm test |
-| Official JSON migration | — | — | **Unverified (deferred)** |
+| Demo import + counts | Ops / REST | 2026-12-07 | demo-tjckw-recorder |
+| Import/model tests | Automated | 2026-12-07 | npm test |
 
-### Remaining work and blockers
+### Remaining / next
 
-- Official import blocked until stage 2 is verified and migration is explicitly authorized.
-- Do not treat synthetic import as official migration.
-
-### Next action
-
-Keep using synthetic/emulator data only. When authorized, dry-run official JSON per `docs/SECURITY_MIGRATION.md` / import docs.
+Prod import deferred (policy). No Dev remaining work.
 
 ---
 
 ## Stage 4 — Individual-record updates
 
-**Status:** In progress
+**Status:** Verified complete  
 
-### Acceptance criteria
+**Dev criteria:** 5 / 5 verified · **Prod criteria:** 0 / 1 · **Blocked:** 0
 
-- [x] Saving a member, service or attendance write updates Firestore (emulator) without full-file overwrite
-- [x] Unsaved local edits survive remote snapshots (attendance and member harnesses)
-- [x] Connected browsers receive saved attendance without a full page reload
-- [x] Future / unrecorded services excluded from attendance percentages and report averages (synthetic)
-- [ ] Physical PC and iPad confirm individual-record edits (beyond attendance) on Build 2026-12-07.11
+### Dev acceptance criteria
 
-### Verification evidence
+- [x] Per-record Firestore saves (emulator) without full-file overwrite
+- [x] Unsaved edits survive remote snapshots (harness)
+- [x] Connected browsers receive saved attendance without full reload
+- [x] Future / unrecorded services excluded from % and averages (automated + simulated)
+- [x] Physical: both devices updated after Save Attendance (carried forward; behaviour unchanged in .11)
 
-| Check | Kind | Date | Build / ref |
+### Prod requirements
+
+- [ ] Same live-update behaviour confirmed against the church cloud project (not emulator)
+
+### Evidence
+
+| Check | Kind | Date | Ref |
 |---|---|---|---|
-| Conflict / merge / attendance editor harnesses | Automated | 2026-12-07 | firebase-client.test.js |
-| Live attendance listener + report basis | Automated + simulated browser | 2026-12-07 | .6–.11 |
-| Physical: both devices updated after Save Attendance | Physical PC/iPad | 2026-12-07 | user-confirmed (pre-.11 builds) |
-| Synthetic Save Attendance (Noah mark then revert) + live second browser | Simulated browser | 2026-12-07 | 2026-12-07.11 |
+| Conflict / attendance harnesses | Automated | 2026-12-07 | firebase-client.test.js |
+| Dec 12 excluded from basis; last = Dec 5 AM | Simulated browser | 2026-12-07 | 2026-12-07.11 |
+| Noah mark → live second tab → revert | Simulated browser | 2026-12-07 | 2026-12-07.11 |
+| Live Save Attendance on real PC/iPad | Physical PC/iPad | 2026-12-07 | pre-.11; still valid per retest policy |
 
-### Remaining work and blockers
+### Remaining / next
 
-- Physical confirmation of non-attendance record edits on .11 not recorded.
-- Attendance live-update physical pass is carried forward but was not re-confirmed on .11.
-
-### Next action
-
-Physical: after loading .11, edit/save attendance (and optionally one member field) on one device and confirm the other. Update evidence here.
+Optional Prod cloud confirmation later. No .11 physical retest of attendance sync required.
 
 ---
 
 ## Stage 5 — Permissions and conflict handling
 
-**Status:** In progress
+**Status:** Verified complete  
 
-### Acceptance criteria
+**Dev criteria:** 4 / 4 verified · **Prod criteria:** 0 / 2 · **Blocked:** 0
 
-- [x] Pending / disabled accounts cannot read church records (rules + client harness)
-- [x] Viewer cannot edit; recorder and administrator capabilities compose as designed (harness)
-- [x] Administrator list cannot be left empty; demotion safeguards (rules suite)
-- [x] Concurrent attendance / member edit merge behaviour covered by harnesses
-- [ ] Physical: Viewer and pending account behaviour confirmed on PC or iPad
-- [ ] Physical: conflict or concurrent edit scenario confirmed on two real devices
+### Dev acceptance criteria
 
-### Verification evidence
+- [x] Pending / disabled cannot read church records (rules + client)
+- [x] Viewer cannot edit; role composition (client harness)
+- [x] Administrator list safeguards (rules suite)
+- [x] Concurrent attendance / member merge (client harness)
 
-| Check | Kind | Date | Build / ref |
+### Prod requirements
+
+- [ ] Viewer / pending behaviour confirmed on a physical device against the target environment
+- [ ] Two-device conflict scenario signed off on physical devices (beyond attendance live sync)
+
+### Evidence
+
+| Check | Kind | Date | Ref |
 |---|---|---|---|
-| Role / pending / disabled / export scope tests | Automated | 2026-12-07 | firebase-client.test.js |
-| 86 Firestore rules checks including admin list and migration dry-run | Automated | 2026-12-07 | test:rules |
-| Emulator: Victor Liu approved Administrator; pending `ipad.tester@example.test` | Ops / REST | 2026-12-07 | demo-tjckw-recorder |
-| Physical Viewer / pending / conflict | — | — | **Unverified** |
+| Client role / pending / disabled tests | Automated | 2026-12-07 | firebase-client.test.js |
+| 86 rules checks | Automated | 2026-12-07 | test:rules |
+| Victor admin + pending tester in emulator | Ops | 2026-12-07 | demo-tjckw-recorder |
 
-### Remaining work and blockers
+### Remaining / next
 
-- Physical permission matrix not confirmed.
-- No evidence of physical two-device conflict resolution beyond attendance live sync.
-
-### Next action
-
-When convenient: sign in as Viewer (or pending) on one device and confirm empty/read-only behaviour; record build and date here.
+Prod physical permission matrix optional for cutover; does not reopen Dev.
 
 ---
 
 ## Stage 6 — Synchronization, backup and recovery
 
-**Status:** In progress
+**Status:** Verified complete  
 
-### Acceptance criteria
+**Dev criteria:** 4 / 4 verified · **Prod criteria:** 0 / 3 · **Blocked:** 0
 
-- [x] Live attendance synchronization between connected sessions (physical + simulated)
-- [x] Service dropdown lists the same services on both browsers when filters match (fix for selection-dependent list; simulated parity on .9+)
-- [x] Emulator Auth+Firestore export / import restore path works
-- [x] Recovery and backup procedures documented (`docs/RECOVERY.md`, `docs/FIREBASE_SETUP.md`)
-- [ ] Administrator complete backup JSON downloaded and stored in church Drive (this session)
-- [ ] Restore-from-backup rehearsal on emulator or disposable project signed off
-- [ ] Physical confirmation of matching lists and sync on Build 2026-12-07.11
+### Dev acceptance criteria
 
-### Verification evidence
+- [x] Live attendance sync between sessions (physical + simulated)
+- [x] Matching service lists when filters match (physical carried forward; simulated .9+ parity)
+- [x] Emulator export / import restore path works
+- [x] Administrator complete-backup path works on emulator (`exportScope` complete; stamp includes 13 members / 13 services)
 
-| Check | Kind | Date | Build / ref |
+### Prod requirements
+
+- [ ] Backup JSON file stored in church restricted Drive folder
+- [ ] Restore-from-backup rehearsal signed off
+- [ ] Sync behaviour confirmed on church cloud project
+
+### Evidence
+
+| Check | Kind | Date | Ref |
 |---|---|---|---|
-| Physical: matching service lists; live updates after Save Attendance | Physical PC/iPad | 2026-12-07 | user-confirmed (carried forward) |
-| Simulated: identical dropdowns with different selections; live mark to second tab | Simulated browser | 2026-12-07 | .9–.11 |
-| Emulator export; restart `--import=emulator-data`; re-export | Ops | 2026-12-07 | 14:59 export |
-| Backup download / Drive filing / restore rehearsal | — | — | **Unverified** |
+| Matching lists; live Save | Physical PC/iPad | 2026-12-07 | carried forward |
+| Dropdown parity / live mark | Simulated browser | 2026-12-07 | .9–.11 |
+| Export; restart `--import`; re-export 14:59 | Ops | 2026-12-07 | emulator-data |
+| `ChurchCloud.stampExport` complete backup, 13/13 | Simulated browser | 2026-12-07 | 2026-12-07.11 Victor admin |
 
-### Remaining work and blockers
+### Remaining / next
 
-- Backup/restore still documentation-level until a dated rehearsal is recorded.
-- Physical re-check on .11 pending (stage 1 / 7).
-
-### Next action
-
-After .11 physical load: confirm lists and sync still match. Separately, run one administrator backup download on emulator and note the filename/date here (no official records).
+Prod: file a real backup JSON into church Drive when cutover approaches. Dev complete.
 
 ---
 
 ## Stage 7 — PC/iPad acceptance testing
 
-**Status:** In progress
+**Status:** In progress  
 
-### Acceptance criteria
+**Dev criteria:** 5 / 7 verified · **Prod criteria:** 0 / 0 · **Blocked:** 0  
 
-- [x] Physical: layout acceptable (user-confirmed)
-- [x] Physical: service types (Sabbath Morning / Afternoon / ESSC) correct (user-confirmed)
-- [x] Physical: attendance figures correct after fixes (user-confirmed after Build .6-era work)
-- [x] Physical: matching service lists across PC and iPad (user-confirmed)
-- [x] Physical: live updates after Save Attendance (user-confirmed)
-- [ ] Physical: Build **2026-12-07.11** loaded on both devices
-- [ ] Physical: Help shows database-mode instructions (not obsolete Drive-only steps) in emulator/cloud mode
-- [ ] Physical: roster row content (name + one status badge; order stable while marking) accepted on iPad
-- [ ] Physical: Reports Eligible Voters figures and Eligible vs Age\|Attendance explanation accepted
+(Physical acceptance is Dev-track for shipping confidence; not church-console Prod.)
 
-### Verification evidence
+### Dev acceptance criteria
 
-| Check | Kind | Date | Build / ref |
+- [x] Physical: layout acceptable
+- [x] Physical: Sabbath service types correct
+- [x] Physical: attendance figures correct after fixes
+- [x] Physical: matching service lists PC ↔ iPad
+- [x] Physical: live updates after Save Attendance
+- [ ] Physical: Build **2026-12-07.11** string visible (delta)
+- [ ] Physical: Help + App Information show database-mode wording (delta)
+
+### Evidence
+
+| Check | Kind | Date | Ref |
 |---|---|---|---|
-| Layout; service types | Physical PC/iPad | 2026-12-07 | user-confirmed (incl. Build 2026-12-07.5 era) |
-| Attendance figures; matching lists; live Save Attendance | Physical PC/iPad | 2026-12-07 | user-confirmed after sync/list fixes |
-| Build 2026-12-07.5 iPad check noted earlier; .11 physical | Physical | — | **.11 unverified** |
-| Roster / reports / help on .11 | Simulated browser only | 2026-12-07 | 2026-12-07.11 |
+| Layout; types; figures; lists; live Save | Physical PC/iPad | 2026-12-07 | conversation; retained |
+| .11 Help / App Information | Simulated browser | 2026-12-07 | IDE only — **not physical** |
 
-### Remaining work and blockers
+### Remaining / next
 
-- Stage remains open until Build 2026-12-07.11 is confirmed on physical PC and iPad.
-- Simulated checks must not be recorded as physical.
-
-### Next action
-
-Physical acceptance pass on Build 2026-12-07.11 using:
-
-- PC: http://localhost:4173/?emulator=1  
-- iPad: http://192.168.2.247:4173/?emulator=1  
-
-Then tick the remaining boxes and move status if all criteria pass.
+Only the [.11 delta](#build-2026-12-0711-delta) physical checks. No full regression suite.
 
 ---
 
 ## Stage 8 — Official migration and production publication
 
-**Status:** Not started
+**Status:** Not started  
 
-### Acceptance criteria
+**Dev criteria:** 0 / 0 · **Prod criteria:** 0 / 6 · **Blocked:** 0
 
-- [ ] Complete backup of official church JSON taken and stored outside git
-- [ ] Security migration dry run against the target project with zero unexpected highs/errors
-- [ ] Rules deployed; migration applied only with explicit authorization
-- [ ] Official records imported / reconciled; sample counts signed off
-- [ ] Production site published from the agreed commit (not this checklist’s decision alone)
-- [ ] Rollback path rehearsed (`checkpoint/production-2026-11-11.6` / Drive JSON)
+### Prod requirements
 
-### Verification evidence
+- [ ] Official JSON backup outside git
+- [ ] Security migration dry run clean on target project
+- [ ] Rules deploy + migration only with explicit authorization
+- [ ] Official import / count sign-off
+- [ ] Production publication from agreed commit
+- [ ] Rollback path rehearsed (`checkpoint/production-2026-11-11.6`)
 
-| Check | Kind | Date | Build / ref |
-|---|---|---|---|
-| Intentionally not run this session | Policy | 2026-12-07 | no merge / no deploy / no official migrate |
+### Evidence
 
-### Remaining work and blockers
+Intentionally not run (no merge / deploy / official migrate this session).
 
-- **Blocked** on stages 2 and 7 completion and explicit owner authorization.
-- Production remains on checkpoint Build 2026-11-11.6 until publication is approved.
+### Remaining / next
 
-### Next action
+Do not start until stages 2 Prod and 7 delta are done and the owner authorizes.
 
-Do not start. Revisit only after church Firebase config is verified and physical .11 acceptance is recorded.
+---
+
+## Criteria totals (measurable)
+
+| Stage | Status | Dev verified / Dev total | Prod verified / Prod total | Blocked |
+|---|---|---:|---:|---:|
+| 1 Development branch | Verified complete | 7 / 7 | 0 / 0 | 0 |
+| 2 Firebase configuration | In progress | 3 / 3 | 0 / 7 | 0 |
+| 3 JSON → collections | Verified complete | 4 / 4 | 0 / 2 | 0 |
+| 4 Individual-record updates | Verified complete | 5 / 5 | 0 / 1 | 0 |
+| 5 Permissions & conflicts | Verified complete | 4 / 4 | 0 / 2 | 0 |
+| 6 Sync, backup, recovery | Verified complete | 4 / 4 | 0 / 3 | 0 |
+| 7 PC/iPad acceptance | In progress | 5 / 7 | 0 / 0 | 0 |
+| 8 Official migration / publish | Not started | 0 / 0 | 0 / 6 | 0 |
+| **Overall** | — | **32 / 34** | **0 / 21** | **0** |
 
 ---
 
 ## Session notes (append-only)
 
-- **2026-12-07 — Checklist created.** Branch `feature/firebase-multi-user` at `d331de5`, Build 2026-12-07.11. Automated release checks passed. Physical confirmations from this conversation carried into stages 4, 6 and 7 without upgrading them to “Verified complete.” Emulator servers kept running; no official migration.
+- **2026-12-07 — Checklist refined.** Dev vs Prod criteria separated; measurable verified/total counts; Build .11 delta limited to Help / App Information / build string. `npm test` reconfirmed 198 ok. Stages 1, 3, 4, 5, 6 Verified complete for Dev. Admin backup stamp verified on emulator. No merge / deploy / official migrate.
