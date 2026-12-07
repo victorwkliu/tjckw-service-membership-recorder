@@ -22,6 +22,7 @@
     render: () => {},
     showToast: () => {},
     isAttendanceEditorOpen: () => false,
+    attendanceStatus: () => {},
     exportBackup: () => {}
   };
 
@@ -39,6 +40,7 @@
 
   let official = false;
   let emulator = false;
+  let authFailure = '';
   let db = null;
   let auth = null;
   let user = null;
@@ -62,8 +64,16 @@
   const toastQueue = [];
   const unsubs = [];
   const loadedAttendanceServices = new Set();
+  // Attendance is kept live for every service dated on or after coveredFrom. One listener
+  // with an open upper bound covers services added later, so a browser that stays open sees
+  // attendance recorded or imported by anyone else without a refresh.
   let coveredFrom = '';
   let coveredTo = '';
+  let rangeSynced = false;
+  let rangeStarting = null;
+  let rangePending = null;
+  let rangeFailedFrom = '';
+  let attendanceRangeUnsub = null;
   let usage = { reads: 0, writes: 0, deletes: 0 };
   let userUnsub = null;
   let attendanceUnsub = null;
@@ -194,12 +204,35 @@
 
   function useEmulatorNow() {
     const params = new URLSearchParams(location.search);
-    if (params.get('cloud') === '1') return false;
-    if (params.get('emulator') === '1') return true;
+    if (params.get('cloud') === '1') {
+      try { sessionStorage.removeItem('church.cloud.emulator'); } catch (err) { /* keep going */ }
+      return false;
+    }
+    if (params.get('emulator') === '1') {
+      try { sessionStorage.setItem('church.cloud.emulator', '1'); } catch (err) { /* keep going */ }
+      return true;
+    }
+    try {
+      if (sessionStorage.getItem('church.cloud.emulator') === '1') return true;
+    } catch (err) { /* keep going */ }
     const host = location.hostname;
     const local = host === 'localhost' || host === '127.0.0.1';
     if (!local) return false;
     return !hasChurchProject();
+  }
+
+  // This PC reaches the emulators on the loopback address. An iPad opens the
+  // page through this PC's LAN address, so it must use that same address.
+  function emulatorHostname() {
+    const host = String(location.hostname || '');
+    if (!host || host === 'localhost' || host === '::1') return '127.0.0.1';
+    return host;
+  }
+
+  function emulatorAuthUrl() {
+    const host = emulatorHostname();
+    const bare = host.indexOf(':') >= 0 ? '[' + host + ']' : host;
+    return 'http://' + bare + ':9099';
   }
 
   function showGate(message, detail) {
@@ -209,6 +242,7 @@
     if (msg) msg.textContent = message || '';
     if (extra) extra.textContent = detail || '';
     if (gate) gate.classList.remove('hidden');
+    syncSignInChoices();
     const sandbox = document.getElementById('btnUseLocalSandbox');
     if (sandbox) sandbox.classList.toggle('hidden', location.protocol === 'https:' && location.hostname.endsWith('github.io'));
   }
@@ -220,9 +254,25 @@
   }
 
   function signedOutDetail() {
+    if (emulatorSignInOnPage()) return 'Enter a test email below. The same email opens the same emulator account. A new account stays pending until an administrator approves it in the emulator.';
     return emulator
       ? 'This browser is using the local Firebase emulators. Church records are not loaded until an approved account signs in.'
       : 'Church records stay in Cloud Firestore. A new Google account cannot read them until an administrator approves it.';
+  }
+
+  function emulatorSignInOnPage() {
+    return !!(emulator && emulatorHostname() !== '127.0.0.1');
+  }
+
+  function syncSignInChoices() {
+    const onPage = emulatorSignInOnPage();
+    const form = document.getElementById('emulatorSignIn');
+    const google = document.getElementById('btnGoogleSignIn');
+    if (form) form.classList.toggle('hidden', !onPage || !!user);
+    if (google) google.classList.toggle('hidden', onPage);
+    // This notice covers the header, so a signed-in account that is not approved needs its own way out.
+    const gateSignOut = document.getElementById('btnGateSignOut');
+    if (gateSignOut) gateSignOut.classList.toggle('hidden', !user);
   }
 
   function formatSync(iso) {
@@ -252,6 +302,49 @@
     return role && role.name ? role.name : id;
   }
 
+  function setAttr(el, name, value) {
+    if (el && typeof el.setAttribute === 'function') el.setAttribute(name, value);
+  }
+
+  // Account menu: opens from the initials button, closes on Escape, on a tap or click outside,
+  // and when focus leaves it. Escape returns focus to the button.
+  function accountMenuParts() {
+    return { button: document.getElementById('cloudAvatar'), menu: document.getElementById('cloudAccountMenu') };
+  }
+
+  function setAccountMenu(open, returnFocus) {
+    const parts = accountMenuParts();
+    if (!parts.button || !parts.menu) return;
+    parts.menu.classList.toggle('hidden', !open);
+    setAttr(parts.button, 'aria-expanded', open ? 'true' : 'false');
+    if (!open && returnFocus && typeof parts.button.focus === 'function') parts.button.focus();
+  }
+
+  function closeAccountMenu(returnFocus) {
+    setAccountMenu(false, returnFocus);
+  }
+
+  function bindAccountMenu() {
+    const parts = accountMenuParts();
+    if (!parts.button || !parts.menu || typeof parts.button.setAttribute !== 'function') return;
+    const isOpen = () => !parts.menu.classList.contains('hidden');
+    const inside = (target) => !!target && ((typeof parts.button.contains === 'function' && parts.button.contains(target)) || (typeof parts.menu.contains === 'function' && parts.menu.contains(target)));
+    parts.button.addEventListener('click', () => setAccountMenu(!isOpen(), false));
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && isOpen()) {
+        event.preventDefault();
+        closeAccountMenu(true);
+      }
+    });
+    // pointerdown also fires for a tap on a non-interactive area in iPad Safari, where a click would not.
+    document.addEventListener('pointerdown', (event) => {
+      if (isOpen() && !inside(event.target)) closeAccountMenu(false);
+    });
+    parts.menu.addEventListener('focusout', (event) => {
+      if (isOpen() && event.relatedTarget && !inside(event.relatedTarget)) closeAccountMenu(false);
+    });
+  }
+
   function updateHeader() {
     const bar = document.getElementById('cloudStatusBar');
     if (bar) bar.classList.toggle('hidden', !official);
@@ -264,14 +357,24 @@
     if (!official) return;
     const displayName = user ? (user.displayName || user.email || 'Signed in') : 'Not signed in';
     if (userLine) userLine.textContent = displayName;
+    // The header shows initials only. The button's name carries the full name for screen readers.
     const avatar = document.getElementById('cloudAvatar');
-    if (avatar) avatar.textContent = user ? initialsOf(displayName) : '?';
-    const roleLine = document.getElementById('cloudRoleLine');
-    if (roleLine) {
-      roleLine.innerHTML = user && user.roles && user.roles.length
-        ? user.roles.map((id) => '<span class="badge" data-tone="' + (id === ChurchModel.ADMINISTRATOR_ROLE_ID ? 'primary' : 'neutral') + '">' + htmlEscape(roleDisplayName(id)) + '</span>').join('')
-        : '';
+    if (avatar) {
+      const initials = user ? initialsOf(displayName) : '?';
+      avatar.textContent = initials;
+      avatar.disabled = !user;
+      setAttr(avatar, 'aria-label', user ? initials + ', account menu for ' + displayName : 'Not signed in');
+      if (!user) closeAccountMenu(false);
     }
+    const roleLine = document.getElementById('cloudRoleLine');
+    const roleIds = user && user.roles ? user.roles : [];
+    if (roleLine) {
+      roleLine.innerHTML = roleIds.length
+        ? roleIds.map((id) => '<span class="badge" data-tone="' + (id === ChurchModel.ADMINISTRATOR_ROLE_ID ? 'primary' : 'neutral') + '">' + htmlEscape(roleDisplayName(id)) + '</span>').join('')
+        : (user ? '<span class="badge" data-tone="neutral">No role assigned</span>' : '');
+    }
+    const roleLabel = document.getElementById('cloudRoleLabel');
+    if (roleLabel) roleLabel.textContent = roleIds.length > 1 ? 'Roles' : 'Role';
     let connTone = 'neutral';
     if (connLine) {
       if (!user) connLine.textContent = 'Sign-in required';
@@ -315,6 +418,21 @@
     }
     renderUsers();
     renderRolesPanel();
+    if (typeof hooks.attendanceStatus === 'function') hooks.attendanceStatus(statusSummary());
+  }
+
+  // Connection and save state in plain words, for the Attendance tab indicators.
+  function statusSummary() {
+    if (!official) return null;
+    let connection = { label: 'Connecting', tone: 'accent' };
+    if (!user) connection = { label: 'Sign-in required', tone: 'neutral' };
+    else if (!ChurchModel.userIsApproved(user)) connection = { label: user.status === 'disabled' ? 'Disabled' : 'Not approved', tone: user.status === 'disabled' ? 'danger' : 'warning' };
+    else if (!online) connection = { label: 'Offline', tone: 'warning' };
+    else if (ready) connection = { label: 'Connected', tone: 'success' };
+    let save = { label: 'No unsaved changes', tone: 'success' };
+    if (status === 'saving') save = { label: 'Saving…', tone: 'accent' };
+    else if (status === 'error' || hasPending()) save = { label: 'Unsaved changes', tone: 'warning' };
+    return { connection, save };
   }
 
   function renderUsers() {
@@ -341,8 +459,8 @@
         '<div class="text-xs text-slate-500">' + (row.email || '') + ' · ' + row.status + '</div>' +
         '<div class="mt-2">' + roles + '</div>' +
         '<div class="mt-2 flex gap-2">' +
-          '<button type="button" class="rounded-lg border px-2 py-1 text-xs" data-approve="' + row.uid + '">Approve</button>' +
-          '<button type="button" class="rounded-lg border px-2 py-1 text-xs" data-disable="' + row.uid + '">Disable</button>' +
+          '<button type="button" class="btn btn-secondary btn-sm" data-approve="' + row.uid + '">Approve</button>' +
+          '<button type="button" class="btn btn-danger btn-sm" data-disable="' + row.uid + '">Disable</button>' +
         '</div></div>';
     }).join('');
     host.querySelectorAll('[data-approve]').forEach((btn) => btn.addEventListener('click', () => updateManagedUser(btn.getAttribute('data-approve'), 'approved')));
@@ -380,7 +498,7 @@
     if (!message) return '';
     return '<div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm" data-admin-registry-notice="1">' +
       '<p class="text-xs text-slate-700">' + htmlEscape(message) + '</p>' +
-      '<button type="button" id="btnSyncAdminRegistry" class="mt-2 rounded-lg border bg-white px-2 py-1 text-xs">' + htmlEscape(action) + '</button></div>';
+      '<button type="button" id="btnSyncAdminRegistry" class="btn btn-secondary btn-sm mt-2">' + htmlEscape(action) + '</button></div>';
   }
 
   function selectedRoles(uid) {
@@ -987,10 +1105,19 @@
     return docs;
   }
 
+  // A service's attendance is known once the live attendance range has delivered its first
+  // snapshot and the service falls inside that range, or its own listener has started.
+  // Until then the service is left unmarked rather than shown with zero people present.
+  function attendanceKnownFor(service) {
+    if (!service) return false;
+    if (loadedAttendanceServices.has(service.id)) return true;
+    return !!(rangeSynced && coveredFrom && service.date && service.date >= coveredFrom);
+  }
+
   function serverState() {
     const remote = ChurchModel.stateFromServerDocs(serverDocs(), hooks.freshState());
     for (const service of remote.services || []) {
-      if (!loadedAttendanceServices.has(service.id)) continue;
+      if (!attendanceKnownFor(service)) continue;
       const rows = [...cache.attendance.values()].filter((row) => row && row.serviceId === service.id && row.kind === 'entry' && row.present);
       const active = new Set((remote.members || []).map((member) => member.id));
       service.attendedBy = rows.map((row) => row.memberId).filter((id) => active.has(id)).sort();
@@ -1047,7 +1174,41 @@
     }
   }
 
+  // The earliest service date that the live attendance range does not cover yet, or ''.
+  function attendanceRangeNeeded() {
+    if (!db || !user || !ChurchModel.userIsApproved(user)) return '';
+    if (!ChurchModel.canRead(user, 'attendance', roleCatalog)) return '';
+    let earliest = '';
+    cache.services.forEach((service) => {
+      if (service && service.date && (!earliest || service.date < earliest)) earliest = service.date;
+    });
+    if (!earliest) return '';
+    if (rangeSynced && coveredFrom && earliest >= coveredFrom) return '';
+    if (rangeFailedFrom && earliest >= rangeFailedFrom) return '';
+    return earliest;
+  }
+
+  // Services that arrive after the first load (another browser added or imported them) may be
+  // earlier than anything covered so far. Start or widen the live range, then apply the
+  // snapshot once the attendance for those services has arrived.
+  function requestAttendanceRange(from) {
+    if (rangePending) return;
+    rangePending = ensureAttendanceLive(from).then(
+      () => { rangeFailedFrom = ''; },
+      () => { rangeFailedFrom = from; }
+    ).then(() => {
+      rangePending = null;
+      if (ready && !snapshotPaused) applyServerSnapshot();
+      else buffered = true;
+    });
+  }
+
   function applyServerSnapshot() {
+    const needed = attendanceRangeNeeded();
+    if (needed) {
+      requestAttendanceRange(needed);
+      return;
+    }
     const remote = serverState();
     if (!acked) {
       acked = ChurchModel.clone(remote);
@@ -1090,6 +1251,16 @@
       try { attendanceUnsub(); } catch (err) { /* already stopped */ }
       attendanceUnsub = null;
     }
+    if (attendanceRangeUnsub) {
+      try { attendanceRangeUnsub(); } catch (err) { /* already stopped */ }
+      attendanceRangeUnsub = null;
+    }
+    rangeSynced = false;
+    rangeStarting = null;
+    rangePending = null;
+    rangeFailedFrom = '';
+    coveredFrom = '';
+    coveredTo = '';
     initialSeen.clear();
   }
 
@@ -1246,6 +1417,10 @@
     loadedAttendanceServices.clear();
     coveredFrom = '';
     coveredTo = '';
+    rangeSynced = false;
+    rangeStarting = null;
+    rangePending = null;
+    rangeFailedFrom = '';
     conflictOpen = false;
     lastError = '';
     lastSyncAt = '';
@@ -1344,26 +1519,96 @@
     await ensureRange(dates[0], dates[dates.length - 1]);
   }
 
+  // Starts one live attendance listener for every service dated on or after `from`. The first
+  // snapshot is the full set; later snapshots carry only what changed, so recording or
+  // importing attendance in another browser reaches this one without a refresh.
+  function startAttendanceRange(from) {
+    const token = sessionToken;
+    const epoch = dataEpoch;
+    return new Promise((resolve, reject) => {
+      let unsub = null;
+      let first = true;
+      let adopted = false;
+      const adopt = () => {
+        if (adopted || !unsub) return;
+        adopted = true;
+        const previous = attendanceRangeUnsub;
+        attendanceRangeUnsub = unsub;
+        if (previous) { try { previous(); } catch (err) { /* already stopped */ } }
+      };
+      unsub = db.collection('attendance').where('serviceDate', '>=', from).onSnapshot((snap) => {
+        if (!listenerIsCurrent(token, epoch)) {
+          if (unsub) { try { unsub(); } catch (err) { /* already stopped */ } }
+          if (first) { first = false; resolve(); }
+          return;
+        }
+        if (!first) {
+          onSnapshot('attendance', snap);
+          return;
+        }
+        first = false;
+        usage.reads += snap.size;
+        // Rows that disappeared while no listener covered them are dropped before the new set is read in.
+        const seen = new Set();
+        snap.forEach((doc) => seen.add(doc.id));
+        cache.attendance.forEach((row, id) => {
+          if (row && row.serviceDate && row.serviceDate >= from && !seen.has(id)) cache.attendance.delete(id);
+        });
+        snap.forEach((doc) => cache.attendance.set(doc.id, doc.data()));
+        coveredFrom = from;
+        coveredTo = '9999-12-31';
+        rangeSynced = true;
+        adopt();
+        resolve();
+      }, (err) => {
+        if (first) {
+          first = false;
+          reject(err);
+          return;
+        }
+        reportListenerError(token, epoch, err, 'Attendance sync failed');
+      });
+      adopt();
+    });
+  }
+
+  async function ensureAttendanceLive(from) {
+    if (rangeSynced && coveredFrom && from >= coveredFrom) return;
+    if (rangeStarting) {
+      try { await rangeStarting; } catch (err) { /* the new attempt below reports its own failure */ }
+      if (rangeSynced && coveredFrom && from >= coveredFrom) return;
+    }
+    const start = coveredFrom && coveredFrom < from ? coveredFrom : from;
+    const attempt = startAttendanceRange(start);
+    rangeStarting = attempt;
+    try {
+      await attempt;
+    } finally {
+      if (rangeStarting === attempt) rangeStarting = null;
+    }
+  }
+
+  // `from` is the earliest service date to cover. The upper bound is always open, so services
+  // dated later are covered as they are added. `force` also re-reads the range once, which an
+  // import uses so verification compares the saved attendance rather than a placeholder.
   async function ensureRange(from, to, options) {
-    if (!db || !from || !to) return;
+    if (!db || !from) return;
     if (!user || !ChurchModel.userIsApproved(user)) return;
     // Attendance is only requested for accounts allowed to read it. A role that can
     // view services but not attendance simply has no attendance to load.
     if (!ChurchModel.canRead(user, 'attendance', roleCatalog)) return;
     const token = sessionToken;
     const epoch = dataEpoch;
-    const force = !!(options && options.force);
-    if (!force && coveredFrom && from >= coveredFrom && to <= coveredTo) return;
-    const snap = await db.collection('attendance').where('serviceDate', '>=', from).where('serviceDate', '<=', to).get();
+    await ensureAttendanceLive(from);
     if (!listenerIsCurrent(token, epoch)) return;
-    usage.reads += snap.size;
-    snap.forEach((doc) => cache.attendance.set(doc.id, doc.data()));
-    coveredFrom = !coveredFrom || from < coveredFrom ? from : coveredFrom;
-    coveredTo = !coveredTo || to > coveredTo ? to : coveredTo;
-    cache.services.forEach((service, id) => {
-      if (service && service.date && service.date >= coveredFrom && service.date <= coveredTo) loadedAttendanceServices.add(id);
-    });
-    if (ready && !snapshotPaused) applyServerSnapshot();
+    if (options && options.force) {
+      const upper = to || '9999-12-31';
+      const snap = await db.collection('attendance').where('serviceDate', '>=', from).where('serviceDate', '<=', upper).get();
+      if (!listenerIsCurrent(token, epoch)) return;
+      usage.reads += snap.size;
+      snap.forEach((doc) => cache.attendance.set(doc.id, doc.data()));
+      if (ready && !snapshotPaused) applyServerSnapshot();
+    }
   }
 
   function watchAttendance(serviceId) {
@@ -1623,6 +1868,35 @@
     await auth.signInWithPopup(provider);
   }
 
+  // The Auth emulator stores the finished Google sign-in in the emulator
+  // page's own storage, then asks this page to read it through an iframe.
+  // iPad Safari blocks that iframe, so the app comes back with no account.
+  // A test email talks to the emulator directly from this page.
+  async function signInEmulatorAccount(email, displayName) {
+    const address = String(email || '').trim();
+    const name = String(displayName || '').trim();
+    if (!address || address.indexOf('@') < 1) throw new Error('Enter a test email that includes @.');
+    const password = 'emulator-test';
+    let signed;
+    try {
+      signed = await auth.signInWithEmailAndPassword(address, password);
+    } catch (err) {
+      const code = err && err.code;
+      if (code !== 'auth/user-not-found' && code !== 'auth/invalid-credential' && code !== 'auth/wrong-password') throw err;
+      try {
+        signed = await auth.createUserWithEmailAndPassword(address, password);
+      } catch (createErr) {
+        if (createErr && createErr.code === 'auth/email-already-in-use') {
+          throw new Error('That email is already in the emulator from the Google sign-in page. Use a different test email.');
+        }
+        throw createErr;
+      }
+    }
+    if (name && signed && signed.user && signed.user.updateProfile) {
+      try { await signed.user.updateProfile({ displayName: name }); } catch (err) { /* the email account is already signed in */ }
+    }
+  }
+
   async function signOut() {
     invalidateSession();
     user = null;
@@ -1835,11 +2109,26 @@
   function bindUi() {
     document.getElementById('btnGoogleSignIn')?.addEventListener('click', () => {
       signIn().catch((err) => {
-        lastError = err.message || 'Google sign-in failed';
+        lastError = (err && (err.message || err.code)) || 'Google sign-in failed';
         showGate('Google sign-in did not finish.', lastError);
       });
     });
-    document.getElementById('btnCloudSignOut')?.addEventListener('click', () => signOut());
+    document.getElementById('emulatorSignIn')?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const email = document.getElementById('emulatorEmail');
+      const name = document.getElementById('emulatorName');
+      showGate('Signing in to the local emulator…', 'Checking this test email.');
+      signInEmulatorAccount(email && email.value, name && name.value).catch((err) => {
+        lastError = (err && (err.message || err.code)) || 'Emulator sign-in failed';
+        showGate('Emulator sign-in did not finish.', lastError);
+      });
+    });
+    bindAccountMenu();
+    document.getElementById('btnCloudSignOut')?.addEventListener('click', () => {
+      closeAccountMenu(false);
+      signOut();
+    });
+    document.getElementById('btnGateSignOut')?.addEventListener('click', () => signOut());
     document.getElementById('btnCloudRetry')?.addEventListener('click', () => {
       status = 'saving';
       lastError = '';
@@ -1929,9 +2218,7 @@
     emulator = useEmulatorNow();
     hooks.setState(hooks.freshState());
     hooks.render();
-    showGate('Sign in with an authorized Google account.', emulator
-      ? 'This browser is using the local Firebase emulators. Church records are not loaded until an approved account signs in.'
-      : 'Church records stay in Cloud Firestore. A new Google account cannot read them until an administrator approves it.');
+    showGate('Sign in with an authorized Google account.', signedOutDetail());
     const seedBtn = document.getElementById('btnCloudSeed');
     if (seedBtn) seedBtn.classList.toggle('hidden', !emulator);
     try {
@@ -1947,8 +2234,14 @@
       auth = firebase.auth();
       db = firebase.firestore();
       if (emulator) {
-        auth.useEmulator('http://127.0.0.1:9099', { disableWarnings: true });
-        db.useEmulator('127.0.0.1', 8080);
+        auth.useEmulator(emulatorAuthUrl(), { disableWarnings: true });
+        db.useEmulator(emulatorHostname(), 8080);
+        if (auth.getRedirectResult) {
+          auth.getRedirectResult().catch((err) => {
+            authFailure = (err && (err.message || err.code)) || 'The emulator rejected the sign-in.';
+            showGate('Sign-in did not finish.', authFailure);
+          });
+        }
       }
       auth.onAuthStateChanged(async (firebaseUser) => {
         invalidateSession();
@@ -1957,10 +2250,11 @@
         clearPrivateState();
         lastError = '';
         if (!firebaseUser) {
-          showGate('Sign in with an authorized Google account.', signedOutDetail());
+          showGate(authFailure ? 'Sign-in did not finish.' : 'Sign in with an authorized Google account.', authFailure || signedOutDetail());
           updateHeader();
           return;
         }
+        authFailure = '';
         showGate('Loading church records…', 'Checking this account.');
         try {
           await ensureProfile(firebaseUser);
@@ -2030,9 +2324,11 @@
     signOut,
     openMigrationPreview,
     ensureRange,
+    attendanceRange: () => ({ from: coveredFrom, live: rangeSynced }),
     watchAttendance,
     serverAttendanceIds,
     shouldKeepAttendanceUi,
+    statusSummary,
     applyRoleGuards,
     usage: () => ({ ...usage }),
     backupFilename: (date) => ChurchModel.backupFilename(date)

@@ -1,5 +1,5 @@
 /*
- * TJCKW V2 design system (Build 2026-12-04.12)
+ * TJCKW V2 design system (Build 2026-12-04.13)
  *
  * Reusable tokens and shared components. Screens use these classes instead of
  * styling each control by hand.
@@ -324,25 +324,55 @@
     gap: var(--tjc-space-2) var(--tjc-space-3);
     min-width: 0;
   }
-  .tjc-identity { display: flex; align-items: center; gap: var(--tjc-space-3); min-width: 0; }
+  .tjc-identity { position: relative; display: flex; align-items: center; min-width: 0; }
+  /* The initials button is the only identity shown in the header. */
   .tjc-avatar {
     display: inline-grid;
     place-items: center;
     flex: 0 0 auto;
-    width: 2.5rem;
-    height: 2.5rem;
+    width: var(--tjc-touch);
+    height: var(--tjc-touch);
+    padding: 0;
+    border: 1px solid var(--tjc-border-strong);
     border-radius: 50%;
     background: var(--tjc-surface-secondary);
     color: var(--tjc-primary);
+    font-family: inherit;
     font-size: 0.875rem;
     font-weight: 700;
     letter-spacing: 0.02em;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
   }
-  .tjc-identity-text { display: grid; gap: 0.25rem; min-width: 0; }
-  .tjc-user-name { font-size: var(--tjc-text-sm); font-weight: 650; color: var(--tjc-text); line-height: 1.2; overflow-wrap: anywhere; }
+  .tjc-avatar:hover:not(:disabled) { border-color: var(--tjc-primary); }
+  .tjc-avatar[aria-expanded="true"] { background: var(--tjc-primary); border-color: var(--tjc-primary); color: #fff; }
+  .tjc-avatar:disabled { cursor: default; opacity: 0.7; }
+
+  /* Account menu: full name, role(s) and Sign out */
+  .tjc-account-menu {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    right: 0;
+    z-index: 40;
+    display: grid;
+    gap: var(--tjc-space-3);
+    width: max-content;
+    min-width: 14rem;
+    max-width: min(22rem, calc(100vw - 2rem));
+    padding: var(--tjc-space-4);
+    border: 1px solid var(--tjc-border);
+    border-radius: var(--tjc-radius-lg);
+    background: var(--tjc-surface);
+    box-shadow: 0 10px 24px rgba(24, 53, 77, 0.16);
+  }
+  .tjc-account-who { display: grid; gap: 0.25rem; min-width: 0; }
+  .tjc-account-label { font-size: var(--tjc-text-xs); font-weight: 600; color: var(--tjc-muted); text-transform: none; }
+  .tjc-account-signout { width: 100%; justify-content: center; }
+  .tjc-user-name { font-size: var(--tjc-text-md); font-weight: 650; color: var(--tjc-text); line-height: 1.25; overflow-wrap: anywhere; }
   .tjc-role-list { display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; }
-  .tjc-role-list:empty { display: none; }
-  .tjc-status-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tjc-space-2); min-width: 0; }
+  .tjc-role-list:empty { display: none; }    .tjc-status-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tjc-space-2); min-width: 0; }
   .tjc-sync { font-size: var(--tjc-text-xs); color: var(--tjc-muted); white-space: nowrap; }
   .tjc-status-actions { display: flex; align-items: center; gap: var(--tjc-space-2); }
   .tjc-status-error { flex: 1 1 100%; }
@@ -462,7 +492,8 @@
     transition: border-color 120ms ease, box-shadow 120ms ease;
   }
   .kpi:hover { border-color: var(--tjc-accent); box-shadow: var(--tjc-shadow-md); }
-  .kpi-top { display: flex; align-items: center; gap: var(--tjc-space-3); min-width: 0; }
+  /* Every tile's label row is as tall as the icon, so the figures sit on one line across a row of tiles. */
+  .kpi-top { display: flex; align-items: center; gap: var(--tjc-space-3); min-width: 0; min-height: 2.25rem; }
   .kpi-icon, .ov-item-icon {
     display: grid;
     place-items: center;
@@ -473,10 +504,10 @@
     background: var(--tone-bg, var(--tjc-surface-secondary));
     color: var(--tone-fg, var(--tjc-primary));
   }
-  .kpi-label { font-size: 0.8125rem; font-weight: 600; color: var(--tjc-text-2); }
+  .kpi-label { min-width: 0; font-size: 0.8125rem; font-weight: 600; line-height: 1.25; color: var(--tjc-text-2); }
   /* Mid-width screens fit five tiles across, so a long label may wrap. Reserve two lines so the figures line up. */
   @media (min-width: 960px) and (max-width: 1279px) { .kpi-label { display: flex; align-items: center; min-height: 2.4em; line-height: 1.2; } }
-  .kpi-value { font-size: 2rem; font-weight: 700; line-height: 1; color: var(--tjc-primary); font-variant-numeric: tabular-nums; }
+  .kpi-value { display: flex; align-items: baseline; flex-wrap: wrap; font-size: 2rem; font-weight: 700; line-height: 1; color: var(--tjc-primary); font-variant-numeric: tabular-nums; }
   .kpi-note { font-size: var(--tjc-text-xs); color: var(--tjc-muted); }
 
   .ov-grid { display: grid; gap: var(--tjc-space-4); grid-template-columns: minmax(0, 1fr); align-items: start; }
@@ -519,9 +550,16 @@
   /* ---- Services ------------------------------------------------------ */
   .svc-records { container-type: inline-size; container-name: svcrec; min-width: 0; }
   .svc-heading { margin: 0 0 var(--tjc-space-3); font-size: var(--tjc-text-lg); font-weight: 700; color: var(--tjc-primary); }
+  /* A date control never gets less than about 12rem. Type takes its own row until
+     all three fit, then the three sit side by side. */
   .svc-filters { display: grid; gap: var(--tjc-space-3); grid-template-columns: minmax(0, 1fr); }
-  @container svcrec (min-width: 34rem) {
+  @container svcrec (min-width: 27rem) {
+    .svc-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .svc-filters > :first-child { grid-column: 1 / -1; }
+  }
+  @container svcrec (min-width: 46rem) {
     .svc-filters { grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr)); }
+    .svc-filters > :first-child { grid-column: auto; }
   }
 
   .svc-table { width: 100%; border-collapse: separate; border-spacing: 0; }
@@ -535,15 +573,16 @@
   .svc-empty { padding: var(--tjc-space-6) var(--tjc-space-4); text-align: center; color: var(--tjc-muted); }
 
   .svc-form-box { container-type: inline-size; container-name: svcform; min-width: 0; margin-top: var(--tjc-space-3); }
-  .svc-form { display: grid; gap: var(--tjc-space-3); grid-template-columns: minmax(0, 1fr); }
+  .svc-form { display: grid; gap: var(--tjc-space-3); grid-template-columns: minmax(0, 1fr); align-items: start; }
   .svc-form > .field, .svc-form > .svc-essc, .svc-form > .svc-actions { min-width: 0; }
-  /* Narrow column (desktop sidebar): date and time pair up. Wider (iPad): type and speaker pair up too. */
-  @container svcform (min-width: 19rem) {
+  /* One column until the form is wide enough that a date and a time each keep about 12rem.
+     Then date and time pair up. Wider still, type and speaker pair up too. */
+  @container svcform (min-width: 27rem) {
     .svc-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .svc-form > .svc-full { grid-column: 1 / -1; }
     .svc-form > .svc-half-wide { grid-column: 1 / -1; }
   }
-  @container svcform (min-width: 29rem) {
+  @container svcform (min-width: 34rem) {
     .svc-form > .svc-half-wide { grid-column: auto; }
   }
   .svc-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: var(--tjc-space-2); }
@@ -556,10 +595,10 @@
   .svc-essc { gap: var(--tjc-space-3); padding: var(--tjc-space-4); border: 1px solid var(--tjc-border); border-radius: var(--tjc-radius-md); background: var(--tjc-bg); }
   .svc-essc-title { font-size: 0.9375rem; font-weight: 650; color: var(--tjc-primary); }
   .svc-essc-dates, .svc-essc-counts { display: grid; gap: var(--tjc-space-3); grid-template-columns: minmax(0, 1fr); }
-  @container svcform (min-width: 19rem) {
+  @container svcform (min-width: 27rem) {
     .svc-essc-dates, .svc-essc-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  @container svcform (min-width: 29rem) {
+  @container svcform (min-width: 40rem) {
     .svc-essc-counts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   }
 
@@ -722,6 +761,100 @@
   .mem-empty-card { grid-column: 1 / -1; border: 1px dashed var(--tjc-border-strong); border-radius: var(--tjc-radius-md); }
 }
 
+/* ==== Build 2026-12-04.13: Attendance ==== */
+@layer components {
+  .att { container-type: inline-size; container-name: att; min-width: 0; display: grid; gap: var(--tjc-space-4); }
+
+  .att-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--tjc-space-3) var(--tjc-space-4); }
+  .att-heading { flex: 1 1 18rem; min-width: 0; }
+  .att-title { margin: 0; }
+  .att-sub { margin: 0.125rem 0 0; font-size: var(--tjc-text-sm); color: var(--tjc-muted); }
+  .att-service { flex: 1 1 20rem; max-width: 34rem; min-width: 0; }
+
+  .att-schedule { border: 1px solid var(--tjc-border); border-radius: var(--tjc-radius-md); background: var(--tjc-surface); }
+  .att-schedule > summary { display: flex; align-items: center; gap: 0.5rem; min-height: var(--tjc-control-compact); padding: 0 var(--tjc-space-4); font-weight: 650; color: var(--tjc-primary); cursor: pointer; list-style: none; }
+  .att-schedule > summary::-webkit-details-marker { display: none; }
+  .att-schedule > summary::before { content: "▸"; color: var(--tjc-muted); }
+  .att-schedule[open] > summary::before { content: "▾"; }
+  .att-schedule > summary:focus-visible { outline: none; box-shadow: var(--tjc-ring); border-radius: var(--tjc-radius-md); }
+  .att-schedule-body { padding: 0 var(--tjc-space-4) var(--tjc-space-4); }
+  @media (pointer: coarse) { .att-schedule > summary { min-height: var(--tjc-touch); } }
+
+  .att-card { display: grid; gap: var(--tjc-space-4); min-width: 0; padding: var(--tjc-space-4); border: 1px solid var(--tjc-border); border-radius: var(--tjc-radius-lg); background: var(--tjc-surface); box-shadow: var(--tjc-shadow-sm); }
+  .att-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--tjc-space-2) var(--tjc-space-4); }
+  .att-card-title { min-width: 0; }
+  .att-service-name { margin: 0; font-size: var(--tjc-text-lg); font-weight: 700; color: var(--tjc-primary); }
+  .att-service-sub { margin: 0.125rem 0 0; font-size: var(--tjc-text-sm); color: var(--tjc-muted); }
+  .att-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+
+  /* Summary cards, live count and progress */
+  .att-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--tjc-space-3); }
+  .att-stat { --stat: var(--tjc-primary); display: grid; gap: 0.125rem; min-width: 0; padding: 0.625rem var(--tjc-space-4); border: 1px solid var(--tjc-border); border-left: 4px solid var(--stat); border-radius: var(--tjc-radius-md); background: var(--tjc-surface); }
+  .att-stat[data-tone="success"] { --stat: var(--tjc-success); }
+  .att-stat[data-tone="warning"] { --stat: var(--tjc-warning); }
+  .att-stat-num { font-size: 1.625rem; font-weight: 700; line-height: 1.1; color: var(--tjc-primary); }
+  .att-stat-label { font-size: 0.8125rem; font-weight: 600; color: var(--tjc-text-2); }
+  .att-progress-row { display: grid; gap: 0.375rem; }
+  .att-progress { height: 0.625rem; border-radius: var(--tjc-radius-pill); background: var(--tjc-surface-secondary); overflow: hidden; }
+  .att-progress > span { display: block; height: 100%; border-radius: var(--tjc-radius-pill); background: var(--tjc-success); transition: width 180ms ease; }
+  .att-progress-text { font-size: var(--tjc-text-sm); color: var(--tjc-text-2); }
+  @media (prefers-reduced-motion: reduce) { .att-progress > span { transition: none; } }
+
+  /* Search, All / Present / Not marked filter, layout and bulk controls */
+  .att-tools { display: grid; gap: var(--tjc-space-3); grid-template-columns: minmax(0, 1fr); align-items: end; }
+  .att-filter-group { display: grid; gap: 0.375rem; min-width: 0; }
+  .att-filter { display: flex; width: 100%; }
+  .att-filter > button { flex: 1 1 0; min-width: 0; }
+  .att-filter-count { margin-left: 0.25rem; font-size: 0.75rem; color: var(--tjc-muted); }
+  .att-filter > button[aria-pressed="true"] .att-filter-count { color: var(--tjc-primary); }
+  .att-tool-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tjc-space-2); }
+  .att-tool-buttons > .btn[aria-pressed="true"] { background: var(--tjc-primary); border-color: var(--tjc-primary); color: #fff; }
+  .att-layout-toggle { display: none; }
+  @container att (min-width: 40rem) {
+    .att-tools { grid-template-columns: minmax(12rem, 1fr) minmax(0, 1.2fr); }
+    .att-tool-buttons { grid-column: 1 / -1; }
+  }
+  @container att (min-width: 46rem) {
+    .att-layout-toggle { display: inline-flex; }
+  }
+  @container att (min-width: 64rem) {
+    .att-tools { grid-template-columns: minmax(14rem, 1fr) minmax(0, 1fr) auto; }
+    .att-tool-buttons { grid-column: auto; }
+  }
+
+  /* Large, touch-friendly rows. Two columns where space permits, unless one column is chosen. */
+  .att-roster { display: grid; gap: 0.5rem; grid-template-columns: minmax(0, 1fr); }
+  @container att (min-width: 46rem) {
+    .att-card:not([data-layout="single"]) .att-roster { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .att-row { display: flex; align-items: center; gap: 0.875rem; min-width: 0; min-height: 3.5rem; padding: 0.5rem 0.875rem; border: 1px solid var(--tjc-border); border-radius: var(--tjc-radius-md); background: var(--tjc-surface); cursor: pointer; touch-action: manipulation; -webkit-user-select: none; user-select: none; transition: background-color 120ms ease, border-color 120ms ease; }
+  .att-row:hover { border-color: var(--tjc-border-strong); background: #F8FAFC; }
+  .att-row.is-present { border-color: #BFE2D0; background: var(--tjc-success-soft); }
+  .att-row.is-readonly { cursor: default; }
+  .att-row:focus-within { box-shadow: var(--tjc-ring); }
+  .att-who { display: grid; flex: 1 1 auto; gap: 0.25rem; min-width: 0; }
+  .att-who-name { font-weight: 650; color: var(--tjc-text); overflow-wrap: anywhere; }
+  .att-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; }
+  .att-tags .badge { min-height: 1.5rem; padding: 0 0.5rem; }
+  .att-mark { flex: 0 0 auto; font-size: var(--tjc-text-xs); font-weight: 650; color: var(--tjc-muted); }
+  .att-mark[data-on="1"] { color: var(--tjc-success-ink); }
+
+  .att-empty { padding: var(--tjc-space-6) var(--tjc-space-4); text-align: center; color: var(--tjc-muted); border: 1px dashed var(--tjc-border-strong); border-radius: var(--tjc-radius-md); background: var(--tjc-surface); }
+  .att-empty-ok { border: 1px solid #BFE2D0; background: var(--tjc-success-soft); color: var(--tjc-success-ink); }
+  .att-empty-warn { border: 1px solid #F0D9A8; background: var(--tjc-warning-soft); color: var(--tjc-warning-ink); }
+  .att-empty-title { margin-bottom: 0.25rem; font-weight: 700; }
+  .att-empty-text { margin-bottom: var(--tjc-space-3); }
+
+  /* Save and Cancel stay at the bottom of the screen while a long roster scrolls */
+  .att-actionbar { position: sticky; bottom: 0; z-index: 5; display: grid; gap: var(--tjc-space-2); margin: 0 calc(-1 * var(--tjc-space-4)) calc(-1 * var(--tjc-space-4)); padding: var(--tjc-space-3) var(--tjc-space-4); border-top: 1px solid var(--tjc-border); border-radius: 0 0 var(--tjc-radius-lg) var(--tjc-radius-lg); background: rgba(255, 255, 255, 0.97); box-shadow: 0 -6px 16px rgba(24, 53, 77, 0.08); }
+  .att-actionbar-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tjc-space-2) var(--tjc-space-4); }
+  .att-actionbar-info { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; font-size: var(--tjc-text-sm); color: var(--tjc-text-2); }
+  .att-actionbar-buttons { display: flex; flex: 0 1 auto; gap: var(--tjc-space-2); margin-left: auto; }
+  .att-actionbar-buttons .btn-primary { min-width: 10rem; }
+  .att-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tjc-space-2); padding: 0.5rem 0.75rem; border: 1px solid #F0D9A8; border-radius: var(--tjc-radius-md); background: var(--tjc-warning-soft); color: var(--tjc-warning-ink); font-size: var(--tjc-text-sm); font-weight: 600; }
+  .att-confirm-buttons { display: flex; gap: 0.5rem; }
+}
+
 /* ---- Overrides of the older global rules in index.html ----------------
    These sit outside a layer on purpose: the legacy rules they replace are
    unlayered, and unlayered rules always beat layered ones. Every selector is
@@ -730,6 +863,8 @@
 .field > .input, .field > .select, .role-toolbar > .select { width: 100%; max-width: 100%; }
 .role-toolbar > .select { width: auto; max-width: 24rem; }
 .ov-period > .ov-period-select { width: auto; max-width: 100%; }
+.att-check { width: 1.5rem; height: 1.5rem; min-width: 1.5rem; flex: 0 0 auto; accent-color: var(--tjc-success); }
+.att-schedule .att-cal { max-width: 30rem; padding: 0; border: 0; }
 .mem input[type="checkbox"] { width: 1.25rem; height: 1.25rem; min-width: 1.25rem; accent-color: var(--tjc-primary); }
 #memberEditOverlay[data-readonly="1"] #memberFamilyCard button,
 #memberEditOverlay[data-readonly="1"] #memberForm button { display: none; }
@@ -741,3 +876,97 @@
 @media print {
   .tjc-header, .tjc-nav { display: none !important; }
 }
+
+/* ==== Build 2026-12-07.1: iPad date fields, Settings sections, chips ==== */
+@layer components {
+  /* ---- Settings: one section per job, shared buttons everywhere ------- */
+  .set-block { min-width: 0; margin-top: var(--tjc-space-4); padding-top: var(--tjc-space-4); border-top: 1px solid var(--tjc-border); }
+  .set-block-first { margin-top: var(--tjc-space-3); padding-top: 0; border-top: 0; }
+  .set-block-title { margin: 0 0 var(--tjc-space-1); font-size: 0.9375rem; font-weight: 650; color: var(--tjc-primary); }
+  .set-help { margin: 0 0 var(--tjc-space-3); font-size: var(--tjc-text-sm); color: var(--tjc-text-2); overflow-wrap: anywhere; }
+  .set-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.25rem var(--tjc-space-3); margin: 0 0 var(--tjc-space-3); font-size: var(--tjc-text-sm); }
+  .set-kv dt { font-weight: 600; color: var(--tjc-text-2); }
+  .set-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--tjc-text); }
+  .set-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tjc-space-2); min-width: 0; }
+  .set-steps { margin: 0; padding-left: 1.5rem; list-style: decimal; display: grid; gap: 0.25rem; font-size: var(--tjc-text-sm); color: var(--tjc-text-2); }
+  .set-steps > li { display: list-item; }
+  .set-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tjc-space-2); min-width: 0; }
+  .set-add > .input { flex: 1 1 12rem; width: auto; }
+  .set-add > .btn { flex: 0 0 auto; }
+
+  /* ---- Chips (service types, groups, statuses, categories) ------------- */
+  .chip { display: inline-flex; align-items: center; gap: 0.125rem; min-height: var(--tjc-control-compact); padding: 0 0.25rem 0 var(--tjc-space-3); border: 1px solid var(--tjc-border-strong); border-radius: 999px; background: var(--tjc-surface-secondary); color: var(--tjc-primary); font-size: var(--tjc-text-sm); font-weight: 500; }
+  .chip-remove { min-width: var(--tjc-control-compact); width: var(--tjc-control-compact); padding: 0; border-radius: 999px; }
+  .chip-remove:hover:not(:disabled) { background: var(--tjc-danger-soft); color: var(--tjc-danger); }
+
+  /* ---- Empty service-type notice ------------------------------------- */
+  .svc-type-empty { margin: 0; padding: var(--tjc-space-3); border: 1px solid #F0D9A8; border-radius: var(--tjc-radius-md); background: var(--tjc-warning-soft); color: var(--tjc-warning-ink); font-size: var(--tjc-text-sm); }
+  .svc-type-empty .btn { margin-top: var(--tjc-space-2); }
+}
+
+/* Date and time pickers. iPad Safari gives these controls a fixed intrinsic
+   width, so they overlap their neighbours unless the width is set explicitly.
+   Unlayered on purpose: the older global input rules in index.html are unlayered. */
+/* Vertical centring. iPad Safari lays the value out in its own inner boxes
+   (::-webkit-date-and-time-value > ::-webkit-datetime-edit > fields wrapper) and
+   places them at the top of the content box, so changing the outer height alone
+   leaves the text high. The content box is therefore sized to exactly one line
+   (--tjc-date-line) with equal padding above and below, and every inner box is
+   given that same height and centred in it. The value is centred whichever
+   way the engine positions its inner boxes. Text stays left-aligned. */
+:root { --tjc-date-line: 1.5rem; }
+input[type="date"], input[type="time"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--tjc-touch);
+  min-height: var(--tjc-touch);
+  padding-top: calc((var(--tjc-touch) - var(--tjc-date-line)) / 2 - 1px);
+  padding-bottom: calc((var(--tjc-touch) - var(--tjc-date-line)) / 2 - 1px);
+  line-height: var(--tjc-date-line);
+  text-align: left;
+  overflow: hidden;
+}
+input[type="date"]::-webkit-date-and-time-value,
+input[type="time"]::-webkit-date-and-time-value {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  box-sizing: border-box;
+  min-width: 0;
+  height: var(--tjc-date-line);
+  min-height: var(--tjc-date-line);
+  margin: 0;
+  padding: 0;
+  line-height: var(--tjc-date-line);
+  text-align: left;
+}
+input[type="date"]::-webkit-datetime-edit,
+input[type="time"]::-webkit-datetime-edit {
+  display: flex;
+  align-items: center;
+  height: var(--tjc-date-line);
+  padding: 0;
+  line-height: var(--tjc-date-line);
+}
+input[type="date"]::-webkit-datetime-edit-fields-wrapper,
+input[type="time"]::-webkit-datetime-edit-fields-wrapper {
+  display: flex;
+  align-items: center;
+  height: var(--tjc-date-line);
+  padding: 0;
+}
+.chip-list > .chip { gap: 0.125rem; padding: 0 0.25rem 0 var(--tjc-space-3); white-space: normal; }
+.chip-list > .chip > .btn { flex: 0 0 var(--tjc-control-compact); }
+.svc-type-empty.hidden { display: none; }
+/* Official (database) mode: the linked-JSON file card is replaced by the database section. */
+body.cloud-official .data-files-card { display: none; }
+body.cloud-official[data-edit-services="0"] #btnRestoreServiceTypes,
+body.cloud-official[data-edit-services="0"] #btnRestoreServiceTypesInline { display: none !important; }
+body:not(.cloud-official) #btnRestoreServiceTypes,
+body:not(.cloud-official) #btnRestoreServiceTypesInline { display: none !important; }
+.tjc-account-menu.hidden { display: none; }

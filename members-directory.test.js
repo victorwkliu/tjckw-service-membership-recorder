@@ -116,6 +116,8 @@ function build(access, options) {
     getMemberFamily: (m) => (m.familyId === 'f1' ? 'Demo Household' : ''),
     getVoterStatus: () => ({ eligible: false, result: 'Not Eligible', detail: 'Needs two services', attCheck: { count: 1, from: '2026-01-01', to: '2026-06-01', passed: false } }),
     calculateAttendancePercentage: (id) => ({ m1: 80, m2: 55, m3: 20 }[id] ?? null),
+    attendanceCountText: () => '4 of 5',
+    attendanceBasisText: () => 'Based on 5 recorded services, Oct 24, 2026 to Dec 5, 2026.',
     updateMemberBulkBar() {},
     render() {},
     startEditMember() {}

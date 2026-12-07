@@ -3,6 +3,7 @@ firebase-config.js
 
 # Emulator and dependency output
 .firebase/
+emulator-data/
 node_modules/
 npm-debug.log*
 firebase-debug.log*
@@ -23,3 +24,6 @@ church-recorder-restricted-export-*.json
 
 # Security migration reports list record ids and counts. Keep them local.
 security-migration-report-*.json
+
+# Local emulator backups (synthetic test data)
+emulator-backups/

@@ -36,9 +36,11 @@ if (fs.existsSync(jreRoot)) {
 }
 
 const command = '"' + process.execPath + '" firestore-rules.test.js';
+// Isolated ports so this suite can run while the V2 demo emulators stay up on 8080/4400.
 const result = spawnSync('"' + firebaseBin + '"', [
   'emulators:exec',
   '--only', 'firestore',
+  '--config', 'firebase.rules-test.json',
   '--project', 'demo-tjckw-recorder',
   '"' + command.replace(/"/g, '\\"') + '"'
 ], { cwd: __dirname, env, stdio: 'inherit', shell: true });

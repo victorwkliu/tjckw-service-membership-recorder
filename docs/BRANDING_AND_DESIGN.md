@@ -69,6 +69,19 @@ The Members screen uses the V2 design system. Records, fields, family management
 - Roles & Permissions, the logo and the official application name are unchanged.
 - **Sideways-scroll cue** (added after visual approval): when the table is wider than its container, a "More columns: scroll sideways" line appears above it and soft fades mark each edge that has more columns. The right fade stops at the fixed Actions column. Nothing shows when every column fits. The table region is keyboard reachable.
 
+## Scope of Build 2026-12-04.13 (Attendance)
+
+The Attendance tab uses the V2 design system. The roster, its ranking, saving, conflict handling and live merging are unchanged; only the presentation is new.
+
+- **Service selector**: a labelled Service list, newest first. The attendance schedule sits in a collapsible section beneath it.
+- **Summary**: Present, Not marked and Eligible roster cards, a live "N of M present" line and a progress bar.
+- **Find and filter**: one search box covers English and Chinese names. All / Present / Not marked filters show live counts; Active only narrows the roster. Filters apply when the filter or search changes, not on each tap, so a row you just marked stays where it is.
+- **Rows**: tappable rows at least 56 px tall with a 24 px checkbox. The roster shows two columns where the container is at least 46 rem wide (iPad portrait and up), with a 1 column choice kept on that device.
+- **Bulk actions**: Mark all and Clear all act only on the rows currently shown and ask for confirmation first.
+- **Save and Cancel**: a bar fixed to the bottom of the card, so both stay in reach while a long roster scrolls. It shows the present count and an unsaved-change count. Cancel asks before discarding changes.
+- **Indicators**: Attendance recorded / Not recorded yet, connection (Connected, Offline and so on), and saving or unsaved state, taken from the same state as the header. Local sandbox shows Saved on this device.
+- **Permissions**: accounts that cannot record attendance get the same roster with disabled checkboxes, a View only badge and no Mark all, Clear all, Save or Cancel controls.
+
 ## Future improvements
 
 - **Build .15**: redesign the read-only Member Details view. Build .12 reuses the existing member form with every field disabled and the save, delete, status-management and family actions hidden. A purpose-built details layout should replace it.

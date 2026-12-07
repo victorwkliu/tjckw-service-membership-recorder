@@ -137,6 +137,9 @@ function element() {
     getAttribute(name) {
       return Object.prototype.hasOwnProperty.call(this.attrs, name) ? this.attrs[name] : null;
     },
+    setAttribute(name, value) {
+      this.attrs[name] = String(value);
+    },
     querySelector(selector) {
       return queryAll(this, selector, false)[0] || null;
     },
@@ -292,8 +295,9 @@ function installClient(options) {
     app: { options: { projectId: 'demo-tjckw-recorder' } },
     useEmulator() {},
     collection(name) {
+      const filters = [];
       const query = {
-        where() { return query; },
+        where(field, op, value) { filters.push({ field, op, value }); return query; },
         async get() {
           if (name === 'attendance' && options.store) {
             const rows = [];
@@ -307,9 +311,26 @@ function installClient(options) {
         onSnapshot(success, error) {
           const listener = { name, success, error };
           listeners.push(listener);
+          options.attendanceQueries = options.attendanceQueries || [];
           const seeded = options.seed && options.seed[name];
-          success(Array.isArray(seeded) ? docsSnap(seeded) : emptySnap());
-          return function unsubscribe() {};
+          const rangeFilter = filters.find((f) => f.field === 'serviceDate' && f.op === '>=');
+          if (name === 'attendance') options.attendanceQueries.push({ filters: filters.slice(), listener });
+          if (name === 'attendance' && rangeFilter && options.store) {
+            // A range query starts with every stored row in range, as the database does.
+            const rows = [];
+            for (const [key, value] of options.store.entries()) {
+              if (key.startsWith('attendance/') && String(value.serviceDate || '') >= rangeFilter.value) rows.push(Object.assign({ id: key.slice('attendance/'.length) }, value));
+            }
+            success(docsSnap(rows));
+          } else {
+            success(Array.isArray(seeded) ? docsSnap(seeded) : emptySnap());
+          }
+          return function unsubscribe() {
+            if (name !== 'attendance') return;
+            options.attendanceUnsubscribed = (options.attendanceUnsubscribed || 0) + 1;
+            const index = listeners.indexOf(listener);
+            if (index >= 0) listeners.splice(index, 1);
+          };
         },
         doc(id) {
           const path = name + '/' + id;
@@ -522,6 +543,7 @@ async function main() {
     render() { rendered += 1; },
     showToast(message) { harness.toasts.push(message); },
     isAttendanceEditorOpen: () => false,
+    attendanceStatus(summary) { (harness.attendanceStatuses = harness.attendanceStatuses || []).push(summary); },
     exportBackup() {}
   });
   await flush();
@@ -541,6 +563,13 @@ async function main() {
   assert.strictEqual(harness.elements.get('cloudSaveLine').textContent, 'No unsaved changes');
   assert.strictEqual(harness.elements.get('btnCloudRetry').classList.contains('hidden'), true);
   console.log('ok - cloud initialization without an import');
+  assert.ok((harness.attendanceStatuses || []).length > 0, 'the Attendance tab is told about connection and save state');
+  const readyStatus = harness.context.ChurchCloud.statusSummary();
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(readyStatus)), {
+    connection: { label: 'Connected', tone: 'success' },
+    save: { label: 'No unsaved changes', tone: 'success' }
+  });
+  console.log('ok - attendance status reports connected and saved');
 
   const local = harness.getState();
   local.members.push({ id: 'm-new', firstName: 'Ada', lastName: 'Lovelace', status: 'Active', membershipCategory: 'Member' });
@@ -553,6 +582,9 @@ async function main() {
   assert.strictEqual(harness.elements.get('btnCloudRetry').classList.contains('hidden'), false);
   assert.strictEqual(harness.getState().members.some((member) => member.id === 'm-new'), true);
   console.log('ok - failed save keeps the edit and retry');
+  assert.strictEqual(harness.context.ChurchCloud.statusSummary().save.label, 'Unsaved changes');
+  assert.strictEqual(harness.context.ChurchCloud.statusSummary().save.tone, 'warning');
+  console.log('ok - attendance status reports unsaved changes');
 
   const html = fs.readFileSync(path.join(__dirname, 'index.html'), 'utf8');
   const uiStart = html.indexOf('async function updateDriveLocationSettingsUI');
@@ -575,8 +607,16 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-04.12'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-04.12'"));
+  assert.ok(html.includes('Build 2026-12-07.11'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-07.11'"));
+  assert.ok(html.includes('id="helpDatabaseBody"') && html.includes('id="helpDriveBody"'), 'database and Drive help are both kept');
+  assert.ok(html.includes('records save to the shared database') || html.includes('live membership records save to the shared database'));
+  assert.ok(html.includes('JSON exports are backups') || html.includes('JSON export is a separate backup'));
+  assert.ok(html.includes('Import from Drive') && html.includes('Save to Drive'), 'standalone V1 Drive help remains');
+  assert.ok(html.includes('id="emulatorSignIn"'));
+  const clientSource = fs.readFileSync(path.join(__dirname, 'firebase-client.js'), 'utf8');
+  assert.ok(clientSource.includes('signInWithEmailAndPassword'));
+  assert.ok(!clientSource.includes('signInWithRedirect'));
   // Shared design-system rules (v2-design.css) replace the per-panel styling.
   const designCss = fs.readFileSync(path.join(__dirname, 'v2-design.css'), 'utf8');
   assert.ok(html.includes('href="v2-design.css'));
@@ -584,10 +624,64 @@ async function main() {
   assert.ok(/\.role-grid\s*\{[^}]*display:\s*grid/.test(designCss));
   assert.ok(/\.segmented\s*>\s*button/.test(designCss));
   assert.strictEqual(html.includes('#rolesPermissionsPanel #roleSelect'), false);
+  // iPad layout: date and time fields get an explicit width and wider breakpoints.
+  assert.ok(/input\[type="date"\],\s*input\[type="time"\]\s*\{[^}]*appearance:\s*none[^}]*min-width:\s*0[^}]*max-width:\s*100%/.test(designCss));
+  assert.ok(designCss.includes('::-webkit-date-and-time-value'));
+  // Vertical centring: one-line content box with equal padding, and every inner box shares that height.
+  assert.ok(designCss.includes('--tjc-date-line: 1.5rem'));
+  assert.ok(/input\[type="date"\],\s*input\[type="time"\]\s*\{[^}]*padding-top:\s*calc\(\(var\(--tjc-touch\)\s*-\s*var\(--tjc-date-line\)\)\s*\/\s*2\s*-\s*1px\)[^}]*padding-bottom:\s*calc\(\(var\(--tjc-touch\)\s*-\s*var\(--tjc-date-line\)\)\s*\/\s*2\s*-\s*1px\)[^}]*text-align:\s*left/.test(designCss));
+  ['::-webkit-date-and-time-value', '::-webkit-datetime-edit', '::-webkit-datetime-edit-fields-wrapper'].forEach((part) => {
+    const re = new RegExp('input\\[type="date"\\]' + part.replace(/[-:]/g, '\\$&') + ',\\s*input\\[type="time"\\]' + part.replace(/[-:]/g, '\\$&') + '\\s*\\{[^}]*align-items:\\s*center[^}]*height:\\s*var\\(--tjc-date-line\\)');
+    assert.ok(re.test(designCss), part);
+  });
+  // Summary cards: label left, count right, both centred; Overview tiles share one label-row height.
+  assert.ok(/\.membership-summary-grid \.kpi-card\{[^}]*align-items:center[^}]*justify-content:space-between/.test(html));
+  assert.ok(/\.membership-summary-grid \.kpi-label\{[^}]*text-align:left/.test(html));
+  assert.ok(/\.membership-summary-grid \.kpi-value\{[^}]*text-align:right[^}]*tabular-nums/.test(html));
+  assert.ok(/\.kpi-top\s*\{[^}]*min-height:\s*2\.25rem/.test(designCss));
+  assert.ok(/\.att-cal-count\{\s*position:absolute[^}]*bottom:/.test(html));
+  assert.strictEqual(designCss.includes('@container svcform (min-width: 19rem)'), false);
+  assert.strictEqual(designCss.includes('@container svcrec (min-width: 34rem)'), false);
+  assert.ok(designCss.includes('@container svcform (min-width: 27rem)'));
+  assert.ok(designCss.includes('@container svcrec (min-width: 27rem)'));
+  // Database mode shows one database, backup, import and recovery section and hides the linked-file card.
+  assert.ok(designCss.includes('body.cloud-official .data-files-card { display: none; }'));
+  assert.ok(html.includes('id="cloudDatabasePanel"'));
+  assert.strictEqual((html.match(/id="cloudImportPanel"/g) || []).length, 1);
+  ['cloudProjectLine', 'cloudRegionLine', 'cloudUsageLine', 'btnCloudExport', 'fileCloudImport', 'btnCloudDryRun', 'btnCloudImport', 'btnCloudSeed', 'chkCloudDryRun', 'cloudImportPreview']
+    .forEach((id) => assert.strictEqual((html.match(new RegExp('id="' + id + '"', 'g')) || []).length, 1, id));
+  assert.ok(html.includes('Database, backup, import and recovery'));
+  assert.ok(html.includes('<h4 class="set-block-title">Recovery</h4>'));
+  // Standalone V1 keeps its linked-file controls.
+  ['btnLinkOfficialFile', 'btnLoadOfficialFile', 'btnSaveLinkedFile', 'btnClearLinkedDriveFile', 'btnSaveDataLocations', 'btnOpenDriveFolder', 'btnSaveToDrive', 'btnOpenFromDrive']
+    .forEach((id) => assert.ok(html.includes('id="' + id + '"'), id));
+  assert.ok(/body:not\(\.cloud-official\)\s+#btnRestoreServiceTypes/.test(designCss));
+  // Settings uses the shared V2 buttons and fields.
+  const settingsHtml = html.slice(html.indexOf('id="tab-settings"'), html.indexOf('<aside id="sidePanel"'));
+  assert.strictEqual(/rounded-xl border px-3 py-2|rounded-xl bg-emerald-600/.test(settingsHtml), false);
+  assert.strictEqual(/<button(?![^>]*class="[^"]*\bbtn\b)[^>]*>/.test(settingsHtml), false, 'every Settings button uses .btn');
+  assert.ok(clientSource.includes('class="btn btn-secondary btn-sm" data-approve='));
+  // Header: initials only. Name, role(s) and Sign out live in an accessible account menu.
+  const headerHtml = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+  assert.ok(/<button type="button" id="cloudAvatar" class="tjc-avatar" aria-expanded="false" aria-controls="cloudAccountMenu"/.test(headerHtml));
+  assert.ok(/id="cloudAccountMenu"[^>]*role="group"[^>]*aria-label="Account"/.test(headerHtml));
+  const menuHtml = headerHtml.slice(headerHtml.indexOf('id="cloudAccountMenu"'), headerHtml.indexOf('id="cloudErrorLine"'));
+  ['cloudUserLine', 'cloudRoleLine', 'btnCloudSignOut'].forEach((id) => assert.ok(menuHtml.includes('id="' + id + '"'), id + ' is inside the menu'));
+  const visibleHeader = headerHtml.slice(0, headerHtml.indexOf('id="cloudAccountMenu"'));
+  ['cloudUserLine', 'cloudRoleLine', 'btnCloudSignOut', 'tjc-identity-text'].forEach((id) => assert.strictEqual(visibleHeader.includes(id), false, id + ' is not shown in the header'));
+  ['cloudConnBadge', 'cloudSaveBadge', 'cloudSyncLine', 'btnCloudRetry', 'cloudErrorLine'].forEach((id) => assert.ok(headerHtml.includes('id="' + id + '"'), id + ' status control kept'));
+  assert.ok(clientSource.includes("event.key === 'Escape'") && clientSource.includes("'pointerdown'") && clientSource.includes("'aria-expanded'"));
+  assert.ok(designCss.includes('.tjc-account-menu'));
+  // A blank Service Type menu becomes a labelled placeholder, and standard types are only ever added.
+  assert.ok(html.includes('No service types yet'));
+  assert.ok(html.includes('id="btnRestoreServiceTypes"') && html.includes('id="svcTypeEmptyNotice"'));
+  assert.ok(html.includes("const STANDARD_SERVICE_TYPES = ['Sabbath Morning', 'Sabbath Afternoon', 'ESSC']"));
+  assert.ok(html.includes('state.serviceTypes.includes(t)'));
   await attendanceBrowserTest();
   await concurrentEditBrowserTest();
   await repeatedConflictBrowserTest();
   await liveAttendanceEditorTest();
+  await attendanceStaysLiveTest();
   await roleVisibilityBrowserTest();
   await roleEditorUiTest();
   await recorderSaveSecurityTest();
@@ -1269,6 +1363,78 @@ async function liveAttendanceEditorTest() {
   console.log('ok - an unsaved attendance selection survives a remote snapshot and both editors converge');
 }
 
+// Cause of "0% attendance" in a browser that was open during an import: attendance was read once at
+// start-up, for the services that existed then. Services imported later were never given attendance,
+// and attendance saved elsewhere never arrived. Attendance now stays live for every service.
+async function attendanceStaysLiveTest() {
+  const store = new Map();
+  const open = installClient({ seed: { members: [], services: [] }, store, currentUser: { uid: 'open-user' } });
+  await bootCloud(open);
+  assert.strictEqual(open.getState().services.length, 0, 'the browser starts on an empty database');
+  assert.strictEqual(open.context.ChurchCloud.attendanceRange().live, false, 'nothing to cover yet');
+
+  const attendanceRow = (serviceId, date, memberId) => ({
+    id: ChurchModel.attendanceDocId(serviceId, memberId), kind: 'entry', serviceId, memberId, serviceDate: date, present: true, revision: 1
+  });
+  const markerRow = (serviceId, date) => ({
+    id: ChurchModel.attendanceMarkerId(serviceId), kind: 'marker', serviceId, serviceDate: date, recordedAt: date + 'T16:00:00.000Z', revision: 1
+  });
+  const service = (id, date, title) => ({ id, date, type: 'Sabbath Morning', title, revision: 1 });
+  const members = [attendancePerson('member-a', 'A'), attendancePerson('member-b', 'B')];
+
+  // Another session imports members, services and attendance while this browser stays open.
+  open.emit('members', members);
+  open.emit('services', [service('s1', '2026-11-07', 'One'), service('s2', '2026-11-14', 'Two'), service('s3', '2026-12-05', 'Unrecorded')]);
+  await flush();
+  assert.strictEqual(open.getState().services.length, 3, 'services arrive through their own listener');
+  assert.strictEqual(open.context.ChurchCloud.attendanceRange().live, true, 'a live attendance range starts when services arrive');
+  assert.strictEqual(open.context.ChurchCloud.attendanceRange().from, '2026-11-07');
+
+  open.emit('attendance', [
+    attendanceRow('s1', '2026-11-07', 'member-a'), attendanceRow('s1', '2026-11-07', 'member-b'), markerRow('s1', '2026-11-07'),
+    attendanceRow('s2', '2026-11-14', 'member-a'), markerRow('s2', '2026-11-14')
+  ]);
+  await flush();
+  const byId = (id) => open.getState().services.find((row) => row.id === id);
+  assert.deepStrictEqual(byId('s1').attendedBy, ['member-a', 'member-b']);
+  assert.deepStrictEqual(byId('s2').attendedBy, ['member-a']);
+  assert.ok(byId('s1').attendanceRecordedAt && byId('s2').attendanceRecordedAt, 'recorded services carry their recorded time');
+  assert.deepStrictEqual(byId('s3').attendedBy || [], [], 'a service nobody has recorded stays empty');
+  assert.ok(!byId('s3').attendanceRecordedAt, 'a service nobody has recorded is not marked recorded');
+
+  // A fresh load of the same data gives the same totals as the browser that stayed open.
+  const fresh = installClient({ seed: { members, services: [service('s1', '2026-11-07', 'One'), service('s2', '2026-11-14', 'Two'), service('s3', '2026-12-05', 'Unrecorded')] }, store, currentUser: { uid: 'fresh-user' } });
+  await bootCloud(fresh);
+  const totals = (harness) => harness.getState().services.map((row) => row.id + ':' + (row.attendedBy || []).join('+') + ':' + (row.attendanceRecordedAt ? 'recorded' : 'open')).sort();
+  assert.deepStrictEqual(totals(open), totals(fresh), 'the open browser and a fresh browser show the same attendance');
+
+  // Unsaved edits survive while attendance arrives.
+  const memberIndex = open.getState().members.findIndex((row) => row.id === 'member-a');
+  const edited = ChurchModel.clone(open.getState());
+  edited.members[memberIndex].phone = '519-555-0999';
+  open.setState(edited);
+  open.emit('attendance', [attendanceRow('s2', '2026-11-14', 'member-b')]);
+  await flush();
+  assert.deepStrictEqual(byId('s2').attendedBy, ['member-a', 'member-b'], 'attendance recorded elsewhere reaches the open browser');
+  assert.strictEqual(open.getState().members.find((row) => row.id === 'member-a').phone, '519-555-0999', 'an unsaved edit is kept');
+
+  // Someone removes a mark: the open browser follows.
+  const removed = Object.assign(attendanceRow('s2', '2026-11-14', 'member-b'), { present: false, revision: 2 });
+  open.emit('attendance', [removed]);
+  await flush();
+  assert.deepStrictEqual(byId('s2').attendedBy, ['member-a']);
+
+  // A service dated before everything covered so far widens the range once and keeps the rest.
+  open.emit('services', [service('s0', '2026-10-24', 'Earlier')]);
+  await flush();
+  assert.strictEqual(open.context.ChurchCloud.attendanceRange().from, '2026-10-24');
+  open.emit('attendance', [attendanceRow('s0', '2026-10-24', 'member-b'), markerRow('s0', '2026-10-24')]);
+  await flush();
+  assert.deepStrictEqual(byId('s0').attendedBy, ['member-b']);
+  assert.deepStrictEqual(byId('s1').attendedBy, ['member-a', 'member-b'], 'earlier results are kept');
+  console.log('ok - attendance imported or recorded elsewhere reaches an open browser, with unsaved edits kept');
+}
+
 function roleProfile(status, roles) {
   return {
     email: 'person@example.test',
@@ -1416,6 +1582,10 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(rolesPanel.querySelectorAll('[data-role-editor]').length, 1);
   const headerEl = (id) => admin.context.document.getElementById(id);
   assert.ok(headerEl('cloudAvatar').textContent.length >= 1 && headerEl('cloudAvatar').textContent !== '?');
+  assert.strictEqual(headerEl('cloudAvatar').disabled, false);
+  assert.ok(/account menu for /.test(headerEl('cloudAvatar').getAttribute('aria-label') || ''));
+  assert.ok((headerEl('cloudAvatar').getAttribute('aria-label') || '').startsWith(headerEl('cloudAvatar').textContent + ','), 'the accessible name starts with the visible initials');
+  assert.strictEqual(headerEl('cloudRoleLabel').textContent, 'Role');
   assert.ok(/Administrator/.test(headerEl('cloudRoleLine').innerHTML));
   assert.ok(/class="badge"/.test(headerEl('cloudRoleLine').innerHTML));
   assert.strictEqual(headerEl('cloudConnBadge').dataset.tone, 'success');
@@ -1429,6 +1599,9 @@ async function roleVisibilityBrowserTest() {
   assert.strictEqual(pending.getState().members.length, 0);
   assert.ok(/not approved/i.test(pending.elements.get('authGateMessage').textContent));
   assert.strictEqual(pending.elements.get('authGate').classList.contains('hidden'), false);
+  assert.strictEqual(pending.elements.get('btnGateSignOut').classList.contains('hidden'), false, 'a signed-in account behind the approval notice can sign out');
+  assert.strictEqual(pending.elements.get('cloudAvatar').disabled, false);
+  assert.ok(pending.elements.get('cloudRoleLine').innerHTML.includes('No role assigned'));
   assert.strictEqual(hidden(pending, 'btnDeleteService'), true);
   assert.strictEqual(hidden(pending, 'tabSettings'), true);
   assert.strictEqual(hidden(pending, 'tabOverview'), true);
@@ -2112,6 +2285,13 @@ async function importVerificationTest() {
     if (name === 'attendance') {
       const originalGet = ref.get;
       ref.get = async () => { attendanceReads += 1; return originalGet(); };
+      const originalWhere = ref.where;
+      ref.where = (...args) => {
+        const query = originalWhere.apply(ref, args);
+        const originalListen = query.onSnapshot;
+        query.onSnapshot = (...listenArgs) => { attendanceReads += 1; return originalListen.apply(query, listenArgs); };
+        return query;
+      };
     }
     return ref;
   };

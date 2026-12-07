@@ -42,7 +42,7 @@ function commit(server, ops, who) {
 function sample() {
   return {
     version: 1,
-    serviceTypes: ['Sunday Morning', 'Sunday Afternoon'],
+    serviceTypes: ['Sabbath Morning', 'Sabbath Afternoon'],
     memberStatuses: ['Active', 'Inactive', 'Lost'],
     membershipCategories: ['Member', 'True Seeker', 'Visiting Member'],
     categories: [],
@@ -73,9 +73,9 @@ function sample() {
     services: [
       {
         id: 's1',
-        date: '2026-11-01',
+        date: '2026-10-31',
         startTime: '10:00',
-        type: 'Sunday Morning',
+        type: 'Sabbath Morning',
         title: 'Hope',
         minister: 'Speaker A',
         notes: '',
@@ -85,13 +85,13 @@ function sample() {
         esscCommunion: '',
         attendedBy: ['m1'],
         attendance: 1,
-        attendanceRecordedAt: '2026-11-01T15:00:00.000Z'
+        attendanceRecordedAt: '2026-10-31T15:00:00.000Z'
       },
       {
         id: 's2',
-        date: '2026-11-01',
+        date: '2026-10-31',
         startTime: '14:00',
-        type: 'Sunday Afternoon',
+        type: 'Sabbath Afternoon',
         title: 'Faith',
         minister: 'Speaker B',
         notes: '',
@@ -518,7 +518,7 @@ run('two recorders can mark different people at the same service', () => {
   a.services[0].attendance = 2;
   b.services[1].attendedBy = ['m1'];
   b.services[1].attendance = 1;
-  b.services[1].attendanceRecordedAt = '2026-11-01T19:00:00.000Z';
+  b.services[1].attendanceRecordedAt = '2026-10-31T19:00:00.000Z';
   assert.strictEqual(commit(server, Model.planWrites(base, a, rev).ops, ctx('att-a')).ok, true);
   assert.strictEqual(commit(server, Model.planWrites(base, b, rev).ops, ctx('att-b')).ok, true);
   const view = Model.stateFromServerDocs(server, Model.emptyShell());
@@ -866,10 +866,10 @@ run('import is idempotent and verifies relationships', () => {
 
 run('service date and start time sort morning before afternoon, newest day first', () => {
   const sorted = Model.sortServicesNewestFirst([
-    { id: 'old', date: '2026-10-01', startTime: '10:00', type: 'Sunday Morning' },
-    { id: 'aft', date: '2026-11-01', startTime: '14:00', type: 'Sunday Afternoon' },
-    { id: 'morn', date: '2026-11-01', startTime: '09:30', type: 'Sunday Morning' },
-    { id: 'hint', date: '2026-11-01', startTime: '', type: 'Sunday Morning' }
+    { id: 'old', date: '2026-09-26', startTime: '10:00', type: 'Sabbath Morning' },
+    { id: 'aft', date: '2026-10-31', startTime: '14:00', type: 'Sabbath Afternoon' },
+    { id: 'morn', date: '2026-10-31', startTime: '09:30', type: 'Sabbath Morning' },
+    { id: 'hint', date: '2026-10-31', startTime: '', type: 'Sabbath Morning' }
   ]);
   assert.deepStrictEqual(sorted.map((s) => s.id), ['morn', 'hint', 'aft', 'old']);
 });

@@ -1825,6 +1825,27 @@
     return (list || []).slice().sort(compareServicesNewestFirst);
   }
 
+  // Standard display order for service types in every selector, filter and report option:
+  // Sabbath Morning, Sabbath Afternoon, ESSC, then any custom types alphabetically.
+  // Display only: stored lists, service records and their type values are never rewritten.
+  const STANDARD_SERVICE_TYPE_ORDER = ['sabbath morning', 'sabbath afternoon', 'essc'];
+
+  function serviceTypeRank(name) {
+    const i = STANDARD_SERVICE_TYPE_ORDER.indexOf(String(name == null ? '' : name).trim().toLowerCase());
+    return i === -1 ? STANDARD_SERVICE_TYPE_ORDER.length : i;
+  }
+
+  function compareServiceTypes(a, b) {
+    const ra = serviceTypeRank(a);
+    const rb = serviceTypeRank(b);
+    if (ra !== rb) return ra - rb;
+    return String(a == null ? '' : a).localeCompare(String(b == null ? '' : b));
+  }
+
+  function sortServiceTypes(list) {
+    return (Array.isArray(list) ? list : []).slice().sort(compareServiceTypes);
+  }
+
   function attendanceRanking(state) {
     const services = (state && state.services) || [];
     return ((state && state.members) || []).map((member) => ({
@@ -2194,6 +2215,9 @@
     compareServicesWithinDay,
     compareServicesNewestFirst,
     sortServicesNewestFirst,
+    serviceTypeRank,
+    compareServiceTypes,
+    sortServiceTypes,
     attendanceRanking,
     validateRelationships,
     countState,

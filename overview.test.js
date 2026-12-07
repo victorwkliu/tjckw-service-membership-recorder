@@ -35,10 +35,10 @@ const NONE = Object.fromEntries(Object.keys(ALL).map((key) => [key, false]));
 
 const syntheticState = {
   services: [
-    { id: 's1', date: '2026-12-01', type: 'Sunday Morning', title: 'SecretTheme One', minister: 'Speaker A', attendedBy: ['m1', 'm2'] },
-    { id: 's2', date: '2026-11-29', type: 'Sunday Afternoon', title: 'SecretTheme Two', attendedBy: [] },
+    { id: 's1', date: '2026-12-05', type: 'Sabbath Morning', title: 'SecretTheme One', minister: 'Speaker A', attendedBy: ['m1', 'm2'] },
+    { id: 's2', date: '2026-11-28', type: 'Sabbath Afternoon', title: 'SecretTheme Two', attendedBy: [] },
     { id: 's3', date: '2026-12-20', type: 'ESSC', title: '<img src=x onerror=alert(1)>', attendedBy: [] },
-    { id: 's4', date: '2026-02-01', type: 'Sunday Morning', title: 'Old', attendedBy: [] }
+    { id: 's4', date: '2026-01-31', type: 'Sabbath Morning', title: 'Old', attendedBy: [] }
   ],
   members: [
     { id: 'm1', name: 'Alice Demo', membershipCategory: 'Member', status: 'Active' },
@@ -68,7 +68,7 @@ function render(access, options) {
     },
     document: { getElementById: (id) => nodes[id] || null },
     esc: (value) => String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
-    todayLocalISO: () => options.today || '2026-12-04',
+    todayLocalISO: () => options.today || '2026-12-07',
     normalizeLabel: (v) => String(v || '').trim().toLowerCase(),
     sortServicesNewestFirst: (list) => list.slice().sort((a, b) => (a.date < b.date ? 1 : -1)),
     serviceHasAttendanceRecord: (s) => !!(s && (s.attendanceRecordedAt || (Array.isArray(s.attendedBy) && s.attendedBy.length))),
@@ -173,8 +173,8 @@ test('Active members and Latest attendance say exactly what they count', () => {
   assert.ok(/3 people on record, including inactive\. Active members: 2\./.test(out.body));
   // Latest attendance: a count of people, with the service and its date.
   assert.ok(/kpi-value">2<span class="kpi-unit">present</.test(out.kpis));
-  assert.ok(out.kpis.includes('Sunday Morning'));
-  assert.ok(out.kpis.includes('Dec 1, 2026'));
+  assert.ok(out.kpis.includes('Sabbath Morning'));
+  assert.ok(out.kpis.includes('Dec 5, 2026'));
   assert.ok(out.kpis.includes('Not affected by the reporting period'));
 });
 
@@ -184,16 +184,16 @@ test('the reporting period changes the service statistics only', () => {
     return Number(m && m[1]);
   };
   const month = render(ALL, { period: 'month' });
-  assert.strictEqual(figures(month), 1, 'only Dec 1 has been held this month');
+  assert.strictEqual(figures(month), 1, 'only Dec 5 has been held this month');
   assert.ok(month.kpis.includes('This month · 1 upcoming'));
   assert.ok(month.kpis.includes('Average attendance 2'));
   assert.strictEqual(month.nodes.overviewPeriodRange.textContent, 'Dec 1, 2026 to Dec 31, 2026');
   assert.strictEqual(month.nodes.overviewPeriodBar.hidden, false);
 
   const l30 = render(ALL, { period: 'last30' });
-  assert.strictEqual(figures(l30), 2, 'Nov 29 and Dec 1 are inside the last 30 days');
+  assert.strictEqual(figures(l30), 2, 'Nov 28 and Dec 5 are inside the last 30 days');
   assert.ok(l30.kpis.includes('Last 30 days'));
-  assert.strictEqual(l30.nodes.overviewPeriodRange.textContent, 'Nov 5, 2026 to Dec 4, 2026');
+  assert.strictEqual(l30.nodes.overviewPeriodRange.textContent, 'Nov 8, 2026 to Dec 7, 2026');
 
   const year = render(ALL, { period: 'year' });
   assert.strictEqual(figures(year), 3);
@@ -215,7 +215,7 @@ test('a services-only account sees the period selector and no attendance figure 
   assert.strictEqual(out.nodes.overviewPeriodBar.hidden, false);
   assert.ok(out.kpis.includes('Services held'));
   assert.strictEqual(/Average attendance|No attendance recorded/.test(out.kpis), false);
-  assert.ok(out.kpis.includes('Last service Dec 1, 2026'));
+  assert.ok(out.kpis.includes('Last service Dec 5, 2026'));
 });
 
 test('the period selector is wired and defaults to this month', () => {
@@ -251,7 +251,9 @@ test('Services: heading sits above three labelled filters on one row', () => {
   assert.ok(/for="serviceFrom">From</.test(block));
   assert.ok(/for="serviceTo">To</.test(block));
   assert.ok(/\.svc-filters\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/.test(css));
-  assert.ok(/@container svcrec \(min-width: 34rem\)\s*\{\s*\.svc-filters\s*\{[^}]*repeat\(2/.test(css));
+  // Date fields never get narrower than about 12rem: type sits on its own row until all three fit.
+  assert.ok(/@container svcrec \(min-width: 27rem\)\s*\{\s*\.svc-filters\s*\{[^}]*repeat\(2/.test(css));
+  assert.ok(/@container svcrec \(min-width: 46rem\)\s*\{\s*\.svc-filters\s*\{[^}]*1\.3fr\)\s*repeat\(2/.test(css));
 });
 
 test('Services: two-column form and grouped ESSC fields, with every id kept', () => {
@@ -265,8 +267,8 @@ test('Services: two-column form and grouped ESSC fields, with every id kept', ()
   assert.ok(essc.indexOf('svc-essc-dates') < essc.indexOf('svc-essc-counts'));
   assert.ok(essc.indexOf('serviceEsscDateFrom') < essc.indexOf('serviceEsscDateTo'));
   assert.ok(essc.indexOf('serviceEsscBaptized') < essc.indexOf('serviceEsscHolySpirit') && essc.indexOf('serviceEsscHolySpirit') < essc.indexOf('serviceEsscCommunion'));
-  assert.ok(/@container svcform \(min-width: 19rem\)\s*\{\s*\.svc-form\s*\{[^}]*repeat\(2/.test(css));
-  assert.ok(/@container svcform \(min-width: 29rem\)\s*\{\s*\.svc-essc-counts\s*\{[^}]*repeat\(3/.test(css));
+  assert.ok(/@container svcform \(min-width: 27rem\)\s*\{\s*\.svc-form\s*\{[^}]*repeat\(2/.test(css));
+  assert.ok(/@container svcform \(min-width: 40rem\)\s*\{\s*\.svc-essc-counts\s*\{[^}]*repeat\(3/.test(css));
   // Every form control has a visible label tied to it.
   ['serviceDate', 'serviceStartTime', 'serviceType', 'serviceTitle', 'serviceMinister', 'serviceNotes', 'serviceEsscDateFrom', 'serviceEsscDateTo', 'serviceEsscBaptized', 'serviceEsscHolySpirit', 'serviceEsscCommunion']
     .forEach((id) => assert.ok(html.includes('for="' + id + '"'), 'label for ' + id));

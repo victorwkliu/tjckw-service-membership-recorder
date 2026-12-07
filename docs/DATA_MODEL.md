@@ -22,6 +22,14 @@ The app state is still the official JSON shape the current screens use. Firestor
 
 Each church document stores `createdAt`, `createdBy`, `updatedAt`, `updatedBy`, and `revision`. Deletes of members, families, services, and board minutes set `archived: true` so the id and links remain.
 
+### Service types and dates
+
+Sabbath services are held on Saturdays. The standard service types are **Sabbath Morning**, **Sabbath Afternoon**, and **ESSC**. They are added only through the Settings button "Add standard service types", which appears while the list is empty and never replaces existing types. Custom service types stay as the church entered them.
+
+On one date, a Morning service sorts before an Afternoon service. The order uses the start time first. When a start time is missing, it uses the words "morning" and "afternoon" in the type name, so older and custom names keep their order.
+
+Synthetic demos and test fixtures place Sabbath services on Saturdays. Existing saved types, service ids, dates, and attendance links are never renamed or moved by the app. See [SABBATH_TERMINOLOGY.md](SABBATH_TERMINOLOGY.md) for reviewing records that still say Sunday.
+
 ## One permission configuration
 
 `roleCatalog/app.index` has fourteen fixed keys (`membersView`, `membersEdit`, `familiesView`, `familiesEdit`, `servicesView`, `servicesEdit`, `attendanceView`, `attendanceEdit`, `boardMinutesView`, `boardMinutesEdit`, `legalRecordsView`, `legalRecordsEdit`, `reportsView`, `reportsEdit`). Each is a list of role ids. The security rules read this index. The app also derives every permission it displays from it. Role records do not store permissions, and a `permissions` field written by hand is ignored.
