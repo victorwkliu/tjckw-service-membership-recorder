@@ -1,6 +1,5 @@
-# Local Firebase web config (public keys still stay out of git until the church project exists)
-firebase-config.js
-
+# firebase-config.js holds the public Firebase web app config (not a service-account key).
+# It is required on GitHub Pages for cloud sign-in. Never commit service-account JSON or private backups.
 # Emulator and dependency output
 .firebase/
 emulator-data/
