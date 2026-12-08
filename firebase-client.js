@@ -2002,8 +2002,71 @@
     await auth.signInWithPopup(provider);
   }
 
-  // Step-up check before confirming on-device member-info saves. Uses the signed-in
-  // administrator's existing Google account — never a shared password.
+  // Auth emulator review accounts created through the on-page test email form.
+  const EMULATOR_REVIEW_PASSWORD = 'emulator-test';
+
+  function usingAuthEmulator() {
+    return !!(emulator || (auth && auth.emulatorConfig));
+  }
+
+  function providerIdsOf(firebaseUser) {
+    return (firebaseUser && Array.isArray(firebaseUser.providerData) ? firebaseUser.providerData : [])
+      .map((p) => (p && p.providerId) || '')
+      .filter(Boolean);
+  }
+
+  // Emulator step-up must keep the same UID/roles. Never open the Auth Emulator
+  // Google account picker here — it often reports "No Google.com accounts exist"
+  // even when the signed-in administrator is a password (or Google) emulator user.
+  async function reauthenticateEmulatorAdministrator(current) {
+    const beforeUid = current.uid;
+    const email = String(current.email || '').trim();
+    const providers = providerIdsOf(current);
+    const hasPassword = providers.indexOf('password') >= 0;
+    const googleProvider = (current.providerData || []).find((p) => p && p.providerId === 'google.com');
+
+    if (hasPassword || !googleProvider) {
+      if (!email) {
+        throw new Error('Emulator administrator re-authentication needs an email on the signed-in account.');
+      }
+      if (!firebase.auth.EmailAuthProvider || typeof firebase.auth.EmailAuthProvider.credential !== 'function') {
+        throw new Error('Email re-authentication is unavailable in this browser.');
+      }
+      const emailCred = firebase.auth.EmailAuthProvider.credential(email, EMULATOR_REVIEW_PASSWORD);
+      if (typeof current.reauthenticateWithCredential === 'function') {
+        await current.reauthenticateWithCredential(emailCred);
+      } else {
+        await auth.signInWithEmailAndPassword(email, EMULATOR_REVIEW_PASSWORD);
+      }
+    } else {
+      // Same Google.com emulator identity via credential JSON (no account-picker popup).
+      const providerUid = String((googleProvider && googleProvider.uid) || beforeUid);
+      const payload = JSON.stringify({
+        sub: providerUid,
+        email: email || String((googleProvider && googleProvider.email) || ''),
+        email_verified: true
+      });
+      const googleCred = firebase.auth.GoogleAuthProvider.credential(payload);
+      if (typeof current.reauthenticateWithCredential === 'function') {
+        await current.reauthenticateWithCredential(googleCred);
+      } else if (typeof auth.signInWithCredential === 'function') {
+        await auth.signInWithCredential(googleCred);
+      } else {
+        throw new Error('Emulator Google re-authentication is unavailable in this browser.');
+      }
+    }
+
+    const after = auth.currentUser;
+    if (!after) throw new Error('Emulator re-authentication did not finish.');
+    if (after.uid !== beforeUid) {
+      throw new Error('Emulator re-authentication must keep the same administrator UID. Save cancelled.');
+    }
+    return after;
+  }
+
+  // Step-up check before confirming on-device member-info saves.
+  // Production: Google reauth for the signed-in administrator. Emulator: same UID via credential.
+  // Never a shared administrator password in production.
   async function reauthenticateAdministrator(expectedUid) {
     if (!firebaseReady()) {
       throw new Error(firebaseInitError || 'Firebase is still starting. Wait a moment, then try again.');
@@ -2017,10 +2080,9 @@
     if (!user || !ChurchModel.isAdmin(user)) {
       throw new Error('Only an approved administrator can confirm this save.');
     }
-    if (emulator && current.email && typeof auth.signInWithEmailAndPassword === 'function'
-      && (!current.providerData || !current.providerData.some((p) => p && p.providerId === 'google.com'))) {
-      // Emulator email accounts cannot use Google reauth; signing in again with the same test email proves presence.
-      await auth.signInWithEmailAndPassword(current.email, 'emulator-test');
+
+    if (usingAuthEmulator()) {
+      await reauthenticateEmulatorAdministrator(current);
     } else {
       const provider = new firebase.auth.GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
@@ -2030,6 +2092,7 @@
         await auth.signInWithPopup(provider);
       }
     }
+
     const after = auth.currentUser;
     if (!after) throw new Error('Re-authentication did not finish.');
     if (expected && after.uid !== expected) {
@@ -2055,7 +2118,7 @@
     const address = String(email || '').trim();
     const name = String(displayName || '').trim();
     if (!address || address.indexOf('@') < 1) throw new Error('Enter a test email that includes @.');
-    const password = 'emulator-test';
+    const password = EMULATOR_REVIEW_PASSWORD;
     let signed;
     try {
       signed = await auth.signInWithEmailAndPassword(address, password);

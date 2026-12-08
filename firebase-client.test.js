@@ -618,8 +618,8 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-08.19'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-08.19'"));
+  assert.ok(html.includes('Build 2026-12-08.20'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-08.20'"));
   assert.ok(html.includes('class="mic-brand-bar"'));
   assert.ok(html.includes('id="micPhaseLabel"') && html.includes('mic-brand-subtitle'));
   assert.ok(html.includes('Remove user deletes their app access profile'));
@@ -654,6 +654,12 @@ async function main() {
   assert.ok(clientSource.includes("hideControl('cloudInviteUsersPanel'"), 'Invite users stays administrator-only');
   assert.ok(clientSource.includes("hideControl('memberInfoIntakePanel'"), 'Information form inbox stays administrator-only');
   assert.ok(clientSource.includes('reauthenticateAdministrator'));
+  assert.ok(clientSource.includes('reauthenticateEmulatorAdministrator'));
+  assert.ok(clientSource.includes('usingAuthEmulator'));
+  assert.ok(clientSource.includes('reauthenticateWithCredential'));
+  assert.ok(clientSource.includes('EmailAuthProvider'));
+  assert.ok(clientSource.includes('Never open the Auth Emulator'));
+  assert.ok(/if \(usingAuthEmulator\(\)\) \{\s*await reauthenticateEmulatorAdministrator\(current\);/.test(clientSource));
   assert.ok(clientSource.includes('signInWithEmailAndPassword'));
   assert.ok(!clientSource.includes('signInWithRedirect'));
   // Shared design-system rules (v2-design.css) replace the per-panel styling.
