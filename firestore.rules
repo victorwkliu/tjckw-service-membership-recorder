@@ -1,0 +1,411 @@
+rules_version = '2';
+// Access budget: each request reads users/{uid} and, when a grant is checked,
+// roleCatalog/app. Administrator changes also touch adminRegistry/app, the
+// target account, and one audit entry. Repeated reads of the same document are
+// cached and every operation stays under the Firestore limit of 10 unique
+// documents. No configurable role id is named here.
+//
+// Single source of truth for permissions: roleCatalog/app.index lists, per
+// area, the role ids that may view or edit. The app derives every displayed
+// permission from that index, and these rules read the same index.
+//
+// Confidential corporate voting data lives in memberVoting/{memberId}, which
+// follows the Legal records permission. Member documents cannot carry it.
+//
+// Administrator safety: adminRegistry/app lists every approved administrator.
+// A users change that adds or removes an approved administrator must change
+// the registry by that account in the same commit, and the registry can never
+// become empty. Every users, roleCatalog, and adminRegistry write must be
+// committed together with its own audit entry.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
+    }
+
+    function userData() {
+      return get(userPath()).data;
+    }
+
+    function isApproved() {
+      return signedIn()
+        && exists(userPath())
+        && userData().status == 'approved';
+    }
+
+    function isAdmin() {
+      return isApproved() && userData().roles.hasAny(['administrator']);
+    }
+
+    function catalogPath() {
+      return /databases/$(database)/documents/roleCatalog/app;
+    }
+
+    function catalog() {
+      return get(catalogPath()).data;
+    }
+
+    // The catalog index lists, per area, the role ids granting view or edit.
+    // One list comparison replaces a per-role loop and stays far below the
+    // 1,000-expression evaluation limit. A role removed from the catalog is
+    // removed from the index in the same write, so its grants stop at once.
+    function hasView(key) {
+      return isAdmin() || (isApproved() && userData().roles.hasAny(catalog().index[key + 'View']));
+    }
+
+    function hasEdit(key) {
+      return isAdmin() || (isApproved() && userData().roles.hasAny(catalog().index[key + 'Edit']));
+    }
+
+    function stampsWriter() {
+      return request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.revision is int
+        && request.resource.data.revision > 0;
+    }
+
+    function bumpsRevision() {
+      return request.resource.data.revision == resource.data.revision + 1;
+    }
+
+    function indexListValid(index, key, roleIds) {
+      return index[key] is list
+        && index[key].size() <= 12
+        && roleIds.hasAll(index[key]);
+    }
+
+    // Enforcement keys are fixed. Settings, user management, and role
+    // management have no grantable key; they stay with Administrator.
+    function indexValid(index, roles) {
+      return index is map
+        && index.keys().hasOnly([
+          'membersView', 'membersEdit', 'familiesView', 'familiesEdit',
+          'servicesView', 'servicesEdit', 'attendanceView', 'attendanceEdit',
+          'boardMinutesView', 'boardMinutesEdit', 'legalRecordsView', 'legalRecordsEdit',
+          'reportsView', 'reportsEdit'
+        ])
+        && index.keys().hasAll([
+          'membersView', 'membersEdit', 'familiesView', 'familiesEdit',
+          'servicesView', 'servicesEdit', 'attendanceView', 'attendanceEdit',
+          'boardMinutesView', 'boardMinutesEdit', 'legalRecordsView', 'legalRecordsEdit',
+          'reportsView', 'reportsEdit'
+        ])
+        && indexListValid(index, 'membersView', roles.keys()) && indexListValid(index, 'membersEdit', roles.keys())
+        && indexListValid(index, 'familiesView', roles.keys()) && indexListValid(index, 'familiesEdit', roles.keys())
+        && indexListValid(index, 'servicesView', roles.keys()) && indexListValid(index, 'servicesEdit', roles.keys())
+        && indexListValid(index, 'attendanceView', roles.keys()) && indexListValid(index, 'attendanceEdit', roles.keys())
+        && indexListValid(index, 'boardMinutesView', roles.keys()) && indexListValid(index, 'boardMinutesEdit', roles.keys())
+        && indexListValid(index, 'legalRecordsView', roles.keys()) && indexListValid(index, 'legalRecordsEdit', roles.keys())
+        && indexListValid(index, 'reportsView', roles.keys()) && indexListValid(index, 'reportsEdit', roles.keys());
+    }
+
+    // ---- Audit pairing -------------------------------------------------
+    // Administrator-area writes name their audit entry by revision, so the
+    // entry must be created in the same commit. A later commit cannot reuse an
+    // id: audit entries can never be updated or deleted.
+    function auditPath(auditId) {
+      return /databases/$(database)/documents/auditLogs/$(auditId);
+    }
+
+    function auditedAfter(auditId, actionPattern) {
+      return existsAfter(auditPath(auditId))
+        && getAfter(auditPath(auditId)).data.actorUid == request.auth.uid
+        && getAfter(auditPath(auditId)).data.action.matches(actionPattern);
+    }
+
+    function catalogAuditId() {
+      return 'roles_r' + string(request.resource.data.revision);
+    }
+
+    function catalogWriteValid() {
+      return request.resource.data.keys().hasOnly(['roles', 'index', 'revision', 'updatedAt', 'updatedBy'])
+        && request.resource.data.keys().hasAll(['roles', 'index', 'revision', 'updatedAt', 'updatedBy'])
+        && stampsWriter()
+        && request.resource.data.roles is map
+        && request.resource.data.roles.size() <= 12
+        && !request.resource.data.roles.keys().hasAny(['administrator'])
+        && indexValid(request.resource.data.index, request.resource.data.roles)
+        && auditedAfter(catalogAuditId(), 'roles[.].*');
+    }
+
+    function rolesAssignable() {
+      return request.resource.data.roles is list
+        && request.resource.data.roles.size() <= 8
+        && catalog().roles.keys().concat(['administrator']).hasAll(request.resource.data.roles);
+    }
+
+    // ---- Administrator registry ---------------------------------------
+    function registryPath() {
+      return /databases/$(database)/documents/adminRegistry/app;
+    }
+
+    function registryBefore() {
+      return get(registryPath()).data;
+    }
+
+    function registryAfter() {
+      return getAfter(registryPath()).data;
+    }
+
+    function isAdminData(data) {
+      return data.status == 'approved' && data.roles.hasAny(['administrator']);
+    }
+
+    function userAfter(uid) {
+      return getAfter(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    function adminnessChanges() {
+      return isAdminData(resource.data) != isAdminData(request.resource.data);
+    }
+
+    function registryAdds(userId) {
+      return registryAfter().uids.toSet() == registryBefore().uids.toSet().union([userId].toSet())
+        && !registryBefore().uids.hasAny([userId]);
+    }
+
+    function registryRemoves(userId) {
+      return registryAfter().uids.toSet() == registryBefore().uids.toSet().difference([userId].toSet())
+        && registryBefore().uids.hasAny([userId])
+        && registryAfter().uids.size() >= 1;
+    }
+
+    // Adding or removing an approved administrator needs the matching registry
+    // change in the same commit. A stale registry read makes this fail.
+    function registryFollows(userId) {
+      return !adminnessChanges()
+        || (isAdminData(request.resource.data) ? registryAdds(userId) : registryRemoves(userId));
+    }
+
+    function registryShapeValid() {
+      return request.resource.data.keys().hasOnly(['uids', 'change', 'revision', 'updatedAt', 'updatedBy'])
+        && request.resource.data.keys().hasAll(['uids', 'revision', 'updatedAt', 'updatedBy'])
+        && request.resource.data.uids is list
+        && request.resource.data.uids.size() >= 1
+        && request.resource.data.uids.size() <= 20
+        && request.resource.data.uids.toSet().size() == request.resource.data.uids.size()
+        && stampsWriter();
+    }
+
+    // The registry changes by exactly one named account, and the account's
+    // state after this commit must agree with the change.
+    function registryChangeBacked() {
+      return request.resource.data.keys().hasAll(['change'])
+        && request.resource.data.change is map
+        && request.resource.data.change.keys().hasOnly(['uid', 'op'])
+        && request.resource.data.change.uid is string
+        && (
+          (request.resource.data.change.op == 'add'
+            && request.resource.data.uids.toSet() == resource.data.uids.toSet().union([request.resource.data.change.uid].toSet())
+            && !resource.data.uids.hasAny([request.resource.data.change.uid])
+            && isAdminData(userAfter(request.resource.data.change.uid)))
+          || (request.resource.data.change.op == 'remove'
+            && request.resource.data.uids.toSet() == resource.data.uids.toSet().difference([request.resource.data.change.uid].toSet())
+            && resource.data.uids.hasAny([request.resource.data.change.uid])
+            && !isAdminData(userAfter(request.resource.data.change.uid)))
+        );
+    }
+
+    // An administrator cannot disable or demote their own account. Another
+    // administrator must do it, so the acting administrator always remains.
+    function keepsOwnAdmin(userId) {
+      return request.auth.uid != userId || (
+        request.resource.data.status == 'approved'
+        && request.resource.data.roles.hasAny(['administrator'])
+      );
+    }
+
+    function statusValid() {
+      return request.resource.data.status == 'pending'
+        || request.resource.data.status == 'approved'
+        || request.resource.data.status == 'disabled';
+    }
+
+    function userAuditId(userId) {
+      return 'user_' + userId + '_r' + string(request.resource.data.revision);
+    }
+
+    function userAudited(userId) {
+      return auditedAfter(userAuditId(userId), 'users[.].*')
+        && getAfter(auditPath(userAuditId(userId))).data.details.targetUid == userId;
+    }
+
+    match /users/{userId} {
+      allow read: if signedIn() && (request.auth.uid == userId || isAdmin());
+      allow create: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.keys().hasOnly(['email', 'displayName', 'status', 'roles', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'revision'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.roles is list
+        && request.resource.data.roles.size() == 0
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid
+        && request.resource.data.revision == 1;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'roles', 'revision', 'updatedAt', 'updatedBy'])
+        && stampsWriter()
+        && bumpsRevision()
+        && statusValid()
+        && rolesAssignable()
+        && keepsOwnAdmin(userId)
+        && registryFollows(userId)
+        && userAudited(userId);
+      allow delete: if false;
+    }
+
+    match /adminRegistry/{id} {
+      allow read: if id == 'app' && isAdmin();
+      // The first registry names only the administrator who creates it.
+      // Every other administrator is then added one at a time and checked
+      // against that account's own users document.
+      allow create: if id == 'app'
+        && isAdmin()
+        && registryShapeValid()
+        && request.resource.data.revision == 1
+        && request.resource.data.uids == [request.auth.uid]
+        && !request.resource.data.keys().hasAny(['change'])
+        && auditedAfter('adminRegistry_r1', 'adminRegistry[.].*');
+      allow update: if id == 'app'
+        && isAdmin()
+        && registryShapeValid()
+        && bumpsRevision()
+        && registryChangeBacked()
+        && auditedAfter('adminRegistry_r' + string(request.resource.data.revision), 'adminRegistry[.].*');
+      allow delete: if false;
+    }
+
+    match /roleCatalog/{id} {
+      allow read: if isApproved();
+      allow create: if id == 'app' && isAdmin() && catalogWriteValid() && request.resource.data.revision == 1;
+      allow update: if id == 'app' && isAdmin() && catalogWriteValid() && bumpsRevision();
+      allow delete: if false;
+    }
+
+    function memberHasNoVoting() {
+      return !request.resource.data.keys().hasAny(['corporateVoting']);
+    }
+
+    function memberVotingUnchanged() {
+      return memberHasNoVoting()
+        || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['corporateVoting']);
+    }
+
+    // Members and Families are independent. A member document carries two
+    // cached family fields. Changing them changes a family relationship, so
+    // they need Families edit. Creating a member with blank family fields does
+    // not touch any family.
+    function familyFieldsBlankOnCreate() {
+      return (!request.resource.data.keys().hasAny(['familyId']) || request.resource.data.familyId == '')
+        && (!request.resource.data.keys().hasAny(['family']) || request.resource.data.family == '');
+    }
+
+    function familyFieldsTouched() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasAny(['familyId', 'family']);
+    }
+
+    function familyFieldsOnly() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['familyId', 'family', 'revision', 'updatedAt', 'updatedBy']);
+    }
+
+    match /members/{id} {
+      allow read: if hasView('members');
+      allow create: if hasEdit('members') && stampsWriter() && memberHasNoVoting()
+        && (familyFieldsBlankOnCreate() || hasEdit('families'));
+      allow update: if stampsWriter() && bumpsRevision() && memberVotingUnchanged()
+        && ((hasEdit('members') && (!familyFieldsTouched() || hasEdit('families')))
+          || (hasEdit('families') && familyFieldsOnly()));
+      allow delete: if false;
+    }
+
+    function votingDocValid(memberId) {
+      return request.resource.data.keys().hasOnly(['id', 'memberId', 'corporateVoting', 'createdAt', 'createdBy', 'updatedAt', 'updatedBy', 'revision', 'archived', 'archivedAt', 'archivedBy'])
+        && request.resource.data.memberId == memberId
+        && request.resource.data.corporateVoting is map;
+    }
+
+    match /memberVoting/{memberId} {
+      allow read: if hasView('legalRecords');
+      allow create: if hasEdit('legalRecords') && stampsWriter() && request.resource.data.revision == 1 && votingDocValid(memberId);
+      allow update: if hasEdit('legalRecords') && stampsWriter() && bumpsRevision() && votingDocValid(memberId);
+      allow delete: if false;
+    }
+
+    match /families/{id} {
+      allow read: if hasView('families');
+      allow create: if hasEdit('families') && stampsWriter();
+      allow update: if hasEdit('families') && stampsWriter() && bumpsRevision();
+      allow delete: if false;
+    }
+
+    match /familyMembers/{id} {
+      allow read: if hasView('families');
+      allow create: if hasEdit('families') && stampsWriter();
+      allow update: if hasEdit('families') && stampsWriter() && bumpsRevision();
+      allow delete: if isAdmin();
+    }
+
+    match /services/{id} {
+      allow read: if hasView('services');
+      allow create: if hasEdit('services') && stampsWriter();
+      allow update: if hasEdit('services') && stampsWriter() && bumpsRevision();
+      allow delete: if false;
+    }
+
+    match /attendance/{id} {
+      allow read: if hasView('attendance');
+      allow create: if hasEdit('attendance') && stampsWriter();
+      allow update: if hasEdit('attendance') && stampsWriter() && bumpsRevision();
+      allow delete: if hasEdit('attendance');
+    }
+
+    match /boardMinutes/{id} {
+      allow read: if hasView('boardMinutes');
+      allow create: if hasEdit('boardMinutes') && stampsWriter();
+      allow update: if hasEdit('boardMinutes') && stampsWriter() && bumpsRevision();
+      allow delete: if false;
+    }
+
+    match /settings/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && stampsWriter();
+      allow update: if isAdmin() && stampsWriter() && bumpsRevision();
+      allow delete: if false;
+    }
+
+    // Audit entries are append-only. Each carries the document id, the signed-in
+    // writer, and the server's own timestamp (serverAt), which the client cannot
+    // choose. The client's own clock stays in "at" for display only. Entries
+    // for administrator-area actions are reserved to administrators so no one
+    // can pre-create the id a later administrator change must use.
+    function reservedAuditAction(action) {
+      return action.matches('(users|roles|adminRegistry|migration)[.].*');
+    }
+
+    match /auditLogs/{id} {
+      allow read: if isAdmin();
+      allow create: if isApproved()
+        && request.resource.data.keys().hasOnly(['id', 'actorUid', 'action', 'at', 'serverAt', 'collections', 'docIds', 'area', 'details'])
+        && request.resource.data.keys().hasAll(['id', 'actorUid', 'action', 'at', 'serverAt'])
+        && request.resource.data.id == id
+        && request.resource.data.actorUid == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.action.size() > 0
+        && request.resource.data.action.size() <= 4000
+        && request.resource.data.at is string
+        && request.resource.data.at.size() <= 40
+        && request.resource.data.serverAt == request.time
+        && (!request.resource.data.keys().hasAny(['collections'])
+          || (request.resource.data.collections is list && request.resource.data.collections.size() <= 20))
+        && (!request.resource.data.keys().hasAny(['docIds'])
+          || (request.resource.data.docIds is list && request.resource.data.docIds.size() <= 500))
+        && (!request.resource.data.keys().hasAny(['details']) || request.resource.data.details is map)
+        && (!request.resource.data.keys().hasAny(['area']) || (isAdmin() && request.resource.data.area is string))
+        && (isAdmin() || (id.matches('a_.*') && !reservedAuditAction(request.resource.data.action)));
+      allow update, delete: if false;
+    }
+  }
+}
