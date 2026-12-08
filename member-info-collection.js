@@ -1,13 +1,10 @@
 /**
- * Member / family information collection helpers.
- * On-device: draft → hand over → authenticated admin save into official membership.
- * Email: tokenized public form URL (no personal data in the URL) → private intake queue
- * (requires Cloud Functions; see describeBackendRequirements).
+ * Member / family information collection helpers for on-device entry.
+ * Draft → hand over → authenticated administrator save into official membership
+ * in the protected church database. Paper copies use the separate printable form.
  */
 (function (root) {
   'use strict';
-
-  const AppConfig = root.AppConfig || (typeof require === 'function' ? require('./app-config.js') : null);
 
   const KIND_INDIVIDUAL = 'individual';
   const KIND_FAMILY = 'family';
@@ -24,30 +21,6 @@
     'street', 'city', 'province', 'postcode', 'country',
     'family', 'notes', 'relationshipRole', 'memberId'
   ];
-
-  const EMAIL_SUBJECT_INDIVIDUAL = 'Please fill in your church membership information';
-  const EMAIL_SUBJECT_FAMILY = 'Please fill in your family membership information';
-  const EMAIL_ACCESS_NOTE =
-    'This form does not create an app user account and does not grant access to church records. ' +
-    'Only the church administrator can review your submission and update official membership.';
-
-  function liveAppUrl(override) {
-    const fromConfig = AppConfig && AppConfig.CANONICAL_LIVE_APP_URL;
-    const link = String(override || fromConfig || 'https://tjckw-service-membership-recorder.web.app/').trim();
-    return link || 'https://tjckw-service-membership-recorder.web.app/';
-  }
-
-  function intakeConfig() {
-    const cfg = (AppConfig && AppConfig.MEMBER_INFO_INTAKE) || {};
-    return {
-      enabled: !!cfg.enabled,
-      createLinkFunction: cfg.createLinkFunction || 'createMemberInfoLink',
-      submitFunction: cfg.submitFunction || 'submitMemberInfoForm',
-      revokeFunction: cfg.revokeFunction || 'revokeMemberInfoLink',
-      formPath: cfg.formPath || 'member-info-form.html',
-      defaultExpiryHours: Number(cfg.defaultExpiryHours) > 0 ? Number(cfg.defaultExpiryHours) : 168
-    };
-  }
 
   function trim(value) {
     return String(value == null ? '' : value).trim();
@@ -338,134 +311,6 @@
     });
   }
 
-  function randomToken(bytes) {
-    const size = Math.max(16, Number(bytes) || 24);
-    const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-    let out = '';
-    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
-      const buf = new Uint8Array(size);
-      crypto.getRandomValues(buf);
-      for (let i = 0; i < size; i++) out += alphabet[buf[i] % alphabet.length];
-      return out;
-    }
-    for (let i = 0; i < size; i++) out += alphabet[Math.floor(Math.random() * alphabet.length)];
-    return out;
-  }
-
-  function buildFormUrl(options) {
-    const opts = options || {};
-    const base = liveAppUrl(opts.liveUrl).replace(/\/?$/, '/');
-    const path = trim(opts.formPath) || intakeConfig().formPath;
-    const token = trim(opts.token);
-    if (!token) throw new Error('A secure form token is required.');
-    // Token only in the URL fragment — never personal information.
-    return base + path.replace(/^\//, '') + '#t=' + encodeURIComponent(token);
-  }
-
-  function parseFormToken(hashOrSearch) {
-    const raw = String(hashOrSearch || '');
-    if (!raw) return '';
-    const hash = raw.startsWith('#') ? raw.slice(1) : raw;
-    if (hash.indexOf('t=') >= 0) {
-      const params = new URLSearchParams(hash.includes('=') ? hash : '');
-      const fromHash = trim(params.get('t'));
-      if (fromHash) return fromHash;
-      const m = hash.match(/(?:^|[&#])t=([^&]+)/);
-      if (m) return trim(decodeURIComponent(m[1]));
-    }
-    if (raw.startsWith('?') || raw.includes('token=')) {
-      const params = new URLSearchParams(raw.startsWith('?') ? raw : raw.replace(/^[^?]*\?/, '?'));
-      // Accept legacy ?token= for parsing only; builders never emit PII or query tokens with names.
-      return trim(params.get('t') || params.get('token'));
-    }
-    return '';
-  }
-
-  function isValidEmail(value) {
-    const email = trim(value);
-    if (!email || /\s/.test(email)) return false;
-    const at = email.indexOf('@');
-    if (at < 1 || at !== email.lastIndexOf('@')) return false;
-    const domain = email.slice(at + 1);
-    return !!(domain && domain.indexOf('.') >= 1 && !domain.startsWith('.') && !domain.endsWith('.'));
-  }
-
-  function emailSubject(kind) {
-    return kind === KIND_FAMILY ? EMAIL_SUBJECT_FAMILY : EMAIL_SUBJECT_INDIVIDUAL;
-  }
-
-  function emailBody(options) {
-    const opts = options || {};
-    const kind = opts.kind === KIND_FAMILY ? KIND_FAMILY : KIND_INDIVIDUAL;
-    const formUrl = trim(opts.formUrl);
-    const who = kind === KIND_FAMILY ? 'your family' : 'your';
-    const lines = [
-      'Hello,',
-      '',
-      'Please use this secure link to fill in ' + who + ' membership information for True Jesus Church (Kitchener-Waterloo):',
-      '',
-      formUrl || '[secure form link]',
-      '',
-      EMAIL_ACCESS_NOTE,
-      '',
-      'The link expires and can be revoked by the church administrator. After you submit, wait for the administrator to review the information.',
-      '',
-      'Thank you.'
-    ];
-    return lines.join('\n');
-  }
-
-  function buildMailtoUrl(email, options) {
-    const address = trim(email);
-    if (!isValidEmail(address)) throw new Error('Enter a valid email address that includes @ and a domain.');
-    const subject = encodeURIComponent(emailSubject(options && options.kind));
-    const body = encodeURIComponent(emailBody(options));
-    return 'mailto:' + address + '?subject=' + subject + '&body=' + body;
-  }
-
-  function buildGmailComposeUrl(email, options) {
-    const address = trim(email);
-    if (!isValidEmail(address)) throw new Error('Enter a valid email address that includes @ and a domain.');
-    return 'https://mail.google.com/mail/?view=cm&fs=1'
-      + '&to=' + encodeURIComponent(address)
-      + '&su=' + encodeURIComponent(emailSubject(options && options.kind))
-      + '&body=' + encodeURIComponent(emailBody(options));
-  }
-
-  function describeBackendRequirements() {
-    const cfg = intakeConfig();
-    return {
-      summary:
-        'Secure emailed submissions need Cloud Functions (Blaze billing), locked-down Firestore intake collections, and Hosting for the public form. Do not open members/families to unauthenticated writes.',
-      billing: 'Firebase Blaze (pay-as-you-go) is required to deploy Cloud Functions.',
-      functions: [
-        {
-          name: cfg.createLinkFunction,
-          auth: 'approved administrator',
-          purpose: 'Create a random token link (Individual/Family), expiry, and revocable metadata. Return URL with token only.'
-        },
-        {
-          name: cfg.submitFunction,
-          auth: 'unauthenticated recipient with valid unused token',
-          purpose: 'Validate token/expiry/revocation, write one private intake submission, mark link submitted atomically. No church-record reads.'
-        },
-        {
-          name: cfg.revokeFunction,
-          auth: 'approved administrator',
-          purpose: 'Revoke an active link so further submissions fail.'
-        }
-      ],
-      firestoreCollections: [
-        'memberInfoLinks/{linkId} — token hash, kind, expiry, status, createdBy (admin-only read/write; public never reads)',
-        'memberInfoSubmissions/{submissionId} — private intake payload (admin-only read; create only via Admin SDK / Functions)'
-      ],
-      rules: 'Keep allow read/write on members, families, attendance, and audits unchanged for public users. Public must never list or read church records or other submissions.',
-      appCheck: 'Recommended on submit callable to reduce spam.',
-      clientFlag: 'AppConfig.MEMBER_INFO_INTAKE.enabled stays false until Functions are provisioned.',
-      currentlyEnabled: cfg.enabled
-    };
-  }
-
   const api = {
     KIND_INDIVIDUAL,
     KIND_FAMILY,
@@ -475,11 +320,6 @@
     PHASE_SAVING,
     PHASE_DONE,
     MEMBER_FIELD_KEYS,
-    EMAIL_SUBJECT_INDIVIDUAL,
-    EMAIL_SUBJECT_FAMILY,
-    EMAIL_ACCESS_NOTE,
-    liveAppUrl,
-    intakeConfig,
     emptyPerson,
     emptySharedContact,
     emptyDraft,
@@ -496,16 +336,7 @@
     completeSave,
     failSave,
     clearSensitive,
-    peopleForImport,
-    randomToken,
-    buildFormUrl,
-    parseFormToken,
-    isValidEmail,
-    emailSubject,
-    emailBody,
-    buildMailtoUrl,
-    buildGmailComposeUrl,
-    describeBackendRequirements
+    peopleForImport
   };
 
   if (typeof module === 'object' && module.exports) module.exports = api;

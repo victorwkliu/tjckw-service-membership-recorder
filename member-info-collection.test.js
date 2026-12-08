@@ -1,7 +1,6 @@
 'use strict';
 
 const assert = require('assert');
-const AppConfig = require('./app-config.js');
 const MIC = require('./member-info-collection.js');
 
 function test(name, fn) {
@@ -13,6 +12,16 @@ function test(name, fn) {
     throw err;
   }
 }
+
+test('exposes on-device helpers only (no external intake API)', () => {
+  assert.strictEqual(typeof MIC.intakeConfig, 'undefined');
+  assert.strictEqual(typeof MIC.describeBackendRequirements, 'undefined');
+  assert.strictEqual(typeof MIC.buildFormUrl, 'undefined');
+  assert.strictEqual(typeof MIC.buildMailtoUrl, 'undefined');
+  assert.strictEqual(typeof MIC.buildGmailComposeUrl, 'undefined');
+  assert.strictEqual(typeof MIC.createSession, 'function');
+  assert.strictEqual(typeof MIC.peopleForImport, 'function');
+});
 
 test('validates individual and family drafts with existing membership fields', () => {
   const bad = MIC.validateDraft({ kind: 'individual', people: [{ firstName: 'Ada' }] });
@@ -113,44 +122,6 @@ test('duplicate hints use memberId or name+phone', () => {
   assert.strictEqual(byPhone[0].reason, 'name+phone');
   const byId = MIC.findPossibleDuplicates(state, { memberId: 'm2', firstName: 'X', lastName: 'Y', phone: '1' });
   assert.strictEqual(byId[0].member.id, 'm2');
-});
-
-test('form URL contains token only — never personal information', () => {
-  const url = MIC.buildFormUrl({
-    liveUrl: 'https://tjckw-service-membership-recorder.web.app/',
-    token: 'TokEn_ABC123xyz'
-  });
-  assert.strictEqual(url, 'https://tjckw-service-membership-recorder.web.app/member-info-form.html#t=TokEn_ABC123xyz');
-  assert.ok(!/Ada|Lee|555|@|street|Waterloo/i.test(url));
-  assert.strictEqual(MIC.parseFormToken('#t=TokEn_ABC123xyz'), 'TokEn_ABC123xyz');
-  assert.throws(() => MIC.buildFormUrl({ token: '' }), /token/i);
-});
-
-test('email drafts explain no app account / no church access and support family', () => {
-  const body = MIC.emailBody({
-    kind: 'family',
-    formUrl: 'https://tjckw-service-membership-recorder.web.app/member-info-form.html#t=abc'
-  });
-  assert.ok(body.includes('https://tjckw-service-membership-recorder.web.app/member-info-form.html#t=abc'));
-  assert.ok(/does not create an app user/i.test(body));
-  assert.ok(/does not grant access to church records/i.test(body));
-  assert.ok(/family/i.test(body));
-  assert.ok(!/corporateVoting|attendance|adminRegistry/i.test(body));
-
-  const mailto = MIC.buildMailtoUrl('person@example.com', {
-    kind: 'individual',
-    formUrl: 'https://tjckw-service-membership-recorder.web.app/member-info-form.html#t=abc'
-  });
-  assert.ok(mailto.startsWith('mailto:person@example.com?'));
-  assert.ok(mailto.includes(encodeURIComponent(MIC.EMAIL_SUBJECT_INDIVIDUAL)));
-  assert.ok(mailto.includes(encodeURIComponent('does not create an app user account')));
-
-  const gmail = MIC.buildGmailComposeUrl('person@example.com', {
-    kind: 'family',
-    formUrl: 'https://tjckw-service-membership-recorder.web.app/member-info-form.html#t=abc'
-  });
-  assert.ok(gmail.startsWith('https://mail.google.com/mail/?view=cm&fs=1'));
-  assert.ok(gmail.includes(encodeURIComponent(MIC.EMAIL_SUBJECT_FAMILY)));
 });
 
 test('peopleForImport maps family shared contact onto members', () => {
