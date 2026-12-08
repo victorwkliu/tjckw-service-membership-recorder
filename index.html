@@ -25,7 +25,7 @@
     })();
   </script>
   <!-- V2 design tokens and shared components. Loaded first so its cascade layers rank below Tailwind utilities. -->
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.14" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.15" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -104,6 +104,45 @@
     body.cloud-official[data-backup-export="0"] #btnIpadExportJson,
     body.cloud-official[data-backup-export="0"] #cloudImportPanel{display:none !important;}
     body.cloud-official[data-quick-add="0"] #btnQuickAdd{display:none !important;}
+    /* On-device member information collection: hide church records and administrator chrome. */
+    body.collection-mode > header,
+    body.collection-mode > nav,
+    body.collection-mode > main,
+    body.collection-mode #driveFreshnessBanner,
+    body.collection-mode #helpModal,
+    body.collection-mode #modal,
+    body.collection-mode #conflictModal{display:none !important;}
+    body.collection-mode #memberInfoCollectionRoot{display:flex !important;}
+    #memberInfoCollectionRoot{
+      display:none;
+      position:fixed; inset:0; z-index:65;
+      align-items:stretch; justify-content:center;
+      background: var(--tjc-bg, #f8fafc);
+      overflow:auto; -webkit-overflow-scrolling:touch;
+      padding: 0.75rem;
+    }
+    #memberInfoCollectionRoot .mic-panel{
+      width:min(42rem, 100%);
+      margin:0 auto;
+      border:1px solid var(--tjc-border, #e2e8f0);
+      border-radius:1rem;
+      background: var(--tjc-surface, #fff);
+      padding:1rem 1.1rem 1.25rem;
+      box-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
+      height:max-content;
+    }
+    #memberInfoCollectionRoot .mic-brand{display:flex; align-items:center; gap:0.75rem; margin-bottom:0.75rem;}
+    #memberInfoCollectionRoot .mic-brand img{width:2.75rem; height:2.75rem; object-fit:contain;}
+    #memberInfoCollectionRoot .mic-person,
+    #memberInfoCollectionRoot .mic-shared{
+      border:1px solid var(--tjc-border, #e2e8f0);
+      border-radius:0.75rem;
+      padding:0.75rem;
+      display:grid;
+      gap:0.75rem;
+    }
+    #memberInfoCollectionRoot .mic-actions{display:flex; flex-wrap:wrap; gap:0.5rem;}
+    #memberInfoCollectionRoot .mic-actions .btn{flex:1 1 9rem;}
     .responsive-actions,.control-pair,.modal-footer,.chip-list{display:flex;flex-wrap:wrap;align-items:center;gap:0.5rem;min-width:0;max-width:100%;}
     .responsive-actions > *,.control-pair > *,.modal-footer > *{min-width:0;max-width:100%;}
     .responsive-actions > input,.responsive-actions > select,.control-pair > input,.control-pair > select{flex:1 1 10rem;}
@@ -448,7 +487,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo" width="48" height="48" />
         <div class="tjc-brand-text">
           <h1 class="tjc-app-name">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-08.14</div>
+          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-08.15</div>
         </div>
       </div>
       <div class="tjc-header-tools">
@@ -917,6 +956,15 @@
                 </div>
               </section>
               <div id="rolesPermissionsPanel" class="hidden tjc-card md:col-span-2"></div>
+
+              <div id="memberInfoIntakePanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
+                <h3 class="font-semibold">Information form inbox</h3>
+                <p class="mt-1 text-sm text-slate-500">Emailed form submissions arrive in a private intake queue for administrator review before official membership records change. Sending a form does <strong>not</strong> create an app user or grant church-record access. Secure links expire and can be revoked.</p>
+                <p id="memberInfoIntakeBackendStatus" class="mt-2 text-sm text-slate-600" role="status"></p>
+                <div id="memberInfoIntakeList" class="mt-3 grid gap-2 text-sm text-slate-600">
+                  <p class="mb-0">No emailed submissions yet.</p>
+                </div>
+              </div>
 
               <div id="cloudInviteUsersPanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
                 <h3 class="font-semibold">Invite users</h3>
@@ -1560,6 +1608,22 @@
     </div>
   </div>
 
+  <div id="memberInfoCollectionRoot" class="no-print" aria-live="polite" hidden>
+    <div class="mic-panel">
+      <div class="mic-brand">
+        <img src="tjc-logo.png" alt="True Jesus Church" width="48" height="48" />
+        <div>
+          <h2 id="micTitle" class="text-lg font-semibold" style="margin:0;">Collect member information</h2>
+          <p id="micPhaseLabel" class="text-xs" style="margin:0.2rem 0 0; color: var(--tjc-muted, #64748b);">On this device</p>
+        </div>
+      </div>
+      <p id="micBanner" class="text-sm text-slate-600">Church records and administrator controls stay hidden while someone fills this form.</p>
+      <div id="micBody" class="mt-3 grid gap-3"></div>
+      <p id="micStatus" class="mt-3 text-sm text-slate-600" role="status" aria-live="polite"></p>
+      <div id="micFooter" class="mic-actions mt-3"></div>
+    </div>
+  </div>
+
   <div id="authGate" class="no-print hidden fixed inset-0 z-40 flex items-start justify-center bg-slate-900/50 px-4 py-10">
     <div class="w-full max-w-lg rounded-2xl bg-white p-6 shadow-xl">
       <h2 class="text-lg font-semibold">Church records</h2>
@@ -1605,12 +1669,17 @@
   <script src="church-model.js"></script>
   <script src="app-config.js"></script>
   <script src="invite-users.js"></script>
+  <script src="member-info-collection.js"></script>
   <script src="firebase-config.js"></script>
   <script src="firebase-client.js"></script>
   <script>
     if(typeof FamilyDomain === 'undefined'){
       alert('family-domain.js failed to load. Keep family-domain.js in the same folder as index.html, then refresh.');
       throw new Error('FamilyDomain missing');
+    }
+    if(typeof MemberInfoCollection === 'undefined'){
+      alert('member-info-collection.js failed to load. Keep member-info-collection.js in the same folder as index.html, then refresh.');
+      throw new Error('MemberInfoCollection missing');
     }
     if(typeof VoterEligibility === 'undefined'){
       alert('voter-eligibility.js failed to load. Keep voter-eligibility.js in the same folder as index.html, then refresh.');
@@ -2114,7 +2183,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-08.14';
+    const APP_BUILD = '2026-12-08.15';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = (window.AppConfig && AppConfig.CANONICAL_LIVE_APP_URL) || 'https://tjckw-service-membership-recorder.web.app/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -6431,6 +6500,7 @@
     }
 
     function render(){
+      try{ refreshMemberInfoIntakePanel(); }catch(_){}
       renderServiceTypes();
       renderMemberStatuses();
       renderMembershipCategories();
@@ -8769,38 +8839,560 @@
       }
     }
 
-    function openCollectMemberInfoHelp(){
-      openModal('Collect Member Information', `
-        <div class="grid gap-4 text-sm text-slate-700">
-          <p>Use either method below. Imported values can still be overwritten later in <strong>Edit Member</strong>.</p>
-          <div class="rounded-xl border p-3">
-            <div class="font-semibold">Option A — Shareable form (best for individuals)</div>
-            <ol class="mt-2 list-decimal space-y-1 pl-5 text-slate-600">
-              <li>Open or share <code class="rounded bg-slate-100 px-1">member-info-form.html</code> (same folder as this app).</li>
-              <li>Member fills the form and downloads a <code class="rounded bg-slate-100 px-1">.json</code> file.</li>
-              <li>Use <strong>Import Updates</strong> and choose <strong>Fill missing only</strong>.</li>
-            </ol>
-            <div class="mt-3 flex flex-wrap gap-2">
-              <a href="member-info-form.html" target="_blank" rel="noopener" class="rounded-xl border px-3 py-2 text-sm hover:bg-slate-50">Open Form</a>
+    let memberInfoSession = null;
+
+    function escapeHtml(value){
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function micEls(){
+      return {
+        root: document.getElementById('memberInfoCollectionRoot'),
+        body: document.getElementById('micBody'),
+        footer: document.getElementById('micFooter'),
+        status: document.getElementById('micStatus'),
+        banner: document.getElementById('micBanner'),
+        phase: document.getElementById('micPhaseLabel'),
+        title: document.getElementById('micTitle')
+      };
+    }
+
+    function setMemberInfoStatus(text, isError){
+      const { status } = micEls();
+      if(!status) return;
+      status.textContent = text || '';
+      status.style.color = isError ? '#b91c1c' : '';
+    }
+
+    function exitCollectionMode(){
+      document.body.classList.remove('collection-mode');
+      const { root } = micEls();
+      if(root){
+        root.hidden = true;
+        root.style.display = '';
+      }
+      memberInfoSession = null;
+      setMemberInfoStatus('');
+    }
+
+    function enterCollectionMode(session){
+      memberInfoSession = session;
+      document.body.classList.add('collection-mode');
+      const { root } = micEls();
+      if(root){
+        root.hidden = false;
+        root.style.display = 'flex';
+      }
+      closeModal();
+      renderMemberInfoCollection();
+    }
+
+    function micPersonFieldsHtml(person, index, { editable, familyMode }){
+      const p = person || MemberInfoCollection.emptyPerson();
+      const disabled = editable ? '' : 'disabled';
+      const prefix = `micPerson_${index}_`;
+      return `
+        <div class="mic-person" data-mic-person="${index}">
+          <div class="font-semibold text-sm">${familyMode ? ('Person ' + (index + 1)) : 'Member details'}</div>
+          <div class="form-row-modal">
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}firstName">First name *</label>
+              <input id="${prefix}firstName" data-mic-field="firstName" ${disabled} class="input" value="${escapeHtml(p.firstName || '')}" autocomplete="given-name" />
+            </div>
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}lastName">Last name *</label>
+              <input id="${prefix}lastName" data-mic-field="lastName" ${disabled} class="input" value="${escapeHtml(p.lastName || '')}" autocomplete="family-name" />
             </div>
           </div>
-          <div class="rounded-xl border p-3">
-            <div class="font-semibold">Option B — Family info &amp; addresses (best for households)</div>
-            <ol class="mt-2 list-decimal space-y-1 pl-5 text-slate-600">
-              <li>Download the family Excel template (Family ID + Member ID for matching).</li>
-              <li>Enter phone, email, street, city, province, and postcode on each family member row that should receive them.</li>
-              <li>Import the filled Excel with <strong>Import Updates</strong> (Fill missing only, or Overwrite provided fields).</li>
-              <li>Open anyone in <strong>Edit Member</strong> to adjust individual fields afterward.</li>
-            </ol>
-            <div class="mt-3 flex flex-wrap gap-2">
-              <button id="btnDownloadCollectionExcel" type="button" class="rounded-xl bg-emerald-600 px-3 py-2 text-sm text-white hover:bg-emerald-700">Download Family Collection Excel</button>
-            </div>
-            <p class="mt-2 text-xs text-slate-500">Addresses are updated through this Excel + Import Updates flow. Use Member ID matching so the correct person receives each address.</p>
+          <div class="grid gap-2 min-w-0">
+            <label class="text-sm text-slate-600" for="${prefix}chineseName">Chinese name</label>
+            <input id="${prefix}chineseName" data-mic-field="chineseName" ${disabled} class="input" value="${escapeHtml(p.chineseName || '')}" />
           </div>
-          <p class="text-xs text-slate-500">Tip: Prefer Member ID matching. If Member ID is blank, matching falls back to name + phone.</p>
+          <div class="form-row-modal">
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}phone">Phone *</label>
+              <input id="${prefix}phone" data-mic-field="phone" type="tel" ${disabled} class="input" value="${escapeHtml(p.phone || '')}" autocomplete="tel" />
+            </div>
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}email">Email</label>
+              <input id="${prefix}email" data-mic-field="email" type="email" ${disabled} class="input" value="${escapeHtml(p.email || '')}" autocomplete="email" />
+            </div>
+          </div>
+          <div class="grid gap-2 min-w-0">
+            <label class="text-sm text-slate-600" for="${prefix}dob">Date of birth</label>
+            <input id="${prefix}dob" data-mic-field="dateOfBirth" type="date" ${disabled} class="input" value="${escapeHtml(p.dateOfBirth || '')}" />
+          </div>
+          <div class="form-row-modal">
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}baptism">Baptism date</label>
+              <input id="${prefix}baptism" data-mic-field="baptismDate" type="date" ${disabled} class="input" value="${escapeHtml(p.baptismDate || '')}" />
+            </div>
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}hs">Holy Spirit date</label>
+              <input id="${prefix}hs" data-mic-field="holySpiritDate" type="date" ${disabled} class="input" value="${escapeHtml(p.holySpiritDate || '')}" />
+            </div>
+          </div>
+          <div class="form-row-modal">
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}joinMonth">Joined month</label>
+              <select id="${prefix}joinMonth" data-mic-field="joinMonth" ${disabled} class="select">
+                <option value="">—</option>
+                ${['01|January','02|February','03|March','04|April','05|May','06|June','07|July','08|August','09|September','10|October','11|November','12|December'].map(pair => {
+                  const [v,l] = pair.split('|');
+                  return `<option value="${v}" ${p.joinMonth === v ? 'selected' : ''}>${l}</option>`;
+                }).join('')}
+              </select>
+            </div>
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}joinYear">Joined year</label>
+              <input id="${prefix}joinYear" data-mic-field="joinYear" type="number" min="1900" max="2100" ${disabled} class="input" value="${escapeHtml(p.joinYear || '')}" />
+            </div>
+          </div>
+          ${familyMode ? `
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}rel">Relationship in family</label>
+              <input id="${prefix}rel" data-mic-field="relationshipRole" ${disabled} class="input" value="${escapeHtml(p.relationshipRole || '')}" placeholder="e.g., Husband, Wife, Son" />
+            </div>
+          ` : `
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}street">Street address</label>
+              <input id="${prefix}street" data-mic-field="street" ${disabled} class="input" value="${escapeHtml(p.street || '')}" />
+            </div>
+            <div class="form-row-modal">
+              <div class="grid gap-2 min-w-0">
+                <label class="text-sm text-slate-600" for="${prefix}city">City</label>
+                <input id="${prefix}city" data-mic-field="city" ${disabled} class="input" value="${escapeHtml(p.city || '')}" />
+              </div>
+              <div class="grid gap-2 min-w-0">
+                <label class="text-sm text-slate-600" for="${prefix}province">Province</label>
+                <input id="${prefix}province" data-mic-field="province" ${disabled} class="input" value="${escapeHtml(p.province || '')}" />
+              </div>
+            </div>
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}postcode">Postal code</label>
+              <input id="${prefix}postcode" data-mic-field="postcode" ${disabled} class="input" value="${escapeHtml(p.postcode || '')}" />
+            </div>
+            <div class="grid gap-2 min-w-0">
+              <label class="text-sm text-slate-600" for="${prefix}family">Family / household name (optional)</label>
+              <input id="${prefix}family" data-mic-field="family" ${disabled} class="input" value="${escapeHtml(p.family || '')}" />
+            </div>
+          `}
+          <div class="grid gap-2 min-w-0">
+            <label class="text-sm text-slate-600" for="${prefix}notes">Notes for administrator (optional)</label>
+            <textarea id="${prefix}notes" data-mic-field="notes" rows="2" ${disabled} class="input">${escapeHtml(p.notes || '')}</textarea>
+          </div>
+        </div>
+      `;
+    }
+
+    function readMicDraftFromDom(){
+      const MIC = MemberInfoCollection;
+      const kind = memberInfoSession.kind === MIC.KIND_FAMILY ? MIC.KIND_FAMILY : MIC.KIND_INDIVIDUAL;
+      const people = Array.from(document.querySelectorAll('#micBody [data-mic-person]')).map((card) => {
+        const get = (field) => (card.querySelector(`[data-mic-field="${field}"]`) || {}).value || '';
+        return MIC.normalizePerson({
+          firstName: get('firstName'),
+          lastName: get('lastName'),
+          chineseName: get('chineseName'),
+          phone: formatPhone(get('phone')),
+          email: get('email'),
+          dateOfBirth: get('dateOfBirth'),
+          baptismDate: get('baptismDate'),
+          holySpiritDate: get('holySpiritDate'),
+          joinMonth: get('joinMonth'),
+          joinYear: get('joinYear'),
+          street: get('street'),
+          city: get('city'),
+          province: get('province'),
+          postcode: formatPostalCode(get('postcode')),
+          family: get('family'),
+          relationshipRole: get('relationshipRole'),
+          notes: get('notes')
+        });
+      });
+      const shared = {
+        familyDisplayName: (document.getElementById('micSharedFamilyName') || {}).value || '',
+        phone: formatPhone((document.getElementById('micSharedPhone') || {}).value || ''),
+        email: (document.getElementById('micSharedEmail') || {}).value || '',
+        street: (document.getElementById('micSharedStreet') || {}).value || '',
+        city: (document.getElementById('micSharedCity') || {}).value || '',
+        province: (document.getElementById('micSharedProvince') || {}).value || '',
+        postcode: formatPostalCode((document.getElementById('micSharedPostcode') || {}).value || '')
+      };
+      return MIC.normalizeDraft({ kind, people, shared, notes: (document.getElementById('micDraftNotes') || {}).value || '' });
+    }
+
+    function syncMicSessionDraft(){
+      if(!memberInfoSession) return null;
+      memberInfoSession = Object.assign({}, memberInfoSession, {
+        draft: readMicDraftFromDom(),
+        updatedAt: new Date().toISOString()
+      });
+      return memberInfoSession;
+    }
+
+    function duplicateHintsHtml(draft){
+      const people = MemberInfoCollection.peopleForImport(draft);
+      const lines = [];
+      people.forEach((person, index) => {
+        const matches = MemberInfoCollection.findPossibleDuplicates(state, person);
+        if(!matches.length) return;
+        const names = matches.map(m => (m.member.name || (m.member.firstName + ' ' + m.member.lastName)).trim()).filter(Boolean);
+        lines.push(`Person ${index + 1}: possible match — ${names.join(', ') || 'existing record'} (${matches[0].reason}). Save updates the matched record when Member ID or name+phone matches.`);
+      });
+      if(!lines.length) return '<p class="text-xs text-slate-500 mb-0">No obvious duplicates found by Member ID or name+phone.</p>';
+      return `<div class="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950"><div class="font-semibold">Possible duplicates</div><ul class="mt-1 list-disc pl-4">${lines.map(l => `<li>${escapeHtml(l)}</li>`).join('')}</ul></div>`;
+    }
+
+    function renderMemberInfoCollection(){
+      const MIC = MemberInfoCollection;
+      if(typeof MIC === 'undefined'){
+        alert('member-info-collection.js failed to load.');
+        exitCollectionMode();
+        return;
+      }
+      const els = micEls();
+      if(!memberInfoSession || !els.body || !els.footer) return;
+      const session = memberInfoSession;
+      const familyMode = session.kind === MIC.KIND_FAMILY;
+      const phase = session.phase;
+      const editable = phase === MIC.PHASE_FILL || phase === MIC.PHASE_REVIEW;
+      const draft = MIC.normalizeDraft(session.draft);
+
+      els.title.textContent = 'Collect member information';
+      els.phase.textContent = familyMode ? 'Family · on this device' : 'Individual · on this device';
+      if(phase === MIC.PHASE_FILL){
+        els.banner.textContent = 'Church records and administrator controls are hidden. Fill the form, then tap Hand over to administrator.';
+      } else if(phase === MIC.PHASE_HANDOVER){
+        els.banner.textContent = 'Hand the device to the administrator. Do not leave this screen until they continue.';
+      } else if(phase === MIC.PHASE_REVIEW || phase === MIC.PHASE_SAVING){
+        els.banner.textContent = 'Administrator review: correct anything needed, re-authenticate with your Google account, then confirm Save. No shared password is used.';
+      } else if(phase === MIC.PHASE_DONE){
+        els.banner.textContent = 'Saved. Personal information on this collection screen has been cleared.';
+      }
+
+      let bodyHtml = '';
+      if(phase === MIC.PHASE_DONE){
+        const result = session.lastSaveResult || {};
+        bodyHtml = `<div class="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900">Saved successfully${result.added != null ? ` (added ${result.added}, updated ${result.updated})` : ''}.</div>`;
+      } else {
+        if(familyMode){
+          const shared = draft.shared || MIC.emptySharedContact();
+          bodyHtml += `
+            <div class="mic-shared">
+              <div class="font-semibold text-sm">Shared household contact / address</div>
+              <div class="grid gap-2 min-w-0">
+                <label class="text-sm text-slate-600" for="micSharedFamilyName">Family / household name *</label>
+                <input id="micSharedFamilyName" class="input" ${editable ? '' : 'disabled'} value="${escapeHtml(shared.familyDisplayName || '')}" />
+              </div>
+              <div class="form-row-modal">
+                <div class="grid gap-2 min-w-0">
+                  <label class="text-sm text-slate-600" for="micSharedPhone">Shared phone</label>
+                  <input id="micSharedPhone" type="tel" class="input" ${editable ? '' : 'disabled'} value="${escapeHtml(shared.phone || '')}" />
+                </div>
+                <div class="grid gap-2 min-w-0">
+                  <label class="text-sm text-slate-600" for="micSharedEmail">Shared email</label>
+                  <input id="micSharedEmail" type="email" class="input" ${editable ? '' : 'disabled'} value="${escapeHtml(shared.email || '')}" />
+                </div>
+              </div>
+              <div class="grid gap-2 min-w-0">
+                <label class="text-sm text-slate-600" for="micSharedStreet">Street</label>
+                <input id="micSharedStreet" class="input" ${editable ? '' : 'disabled'} value="${escapeHtml(shared.street || '')}" />
+              </div>
+              <div class="form-row-modal">
+                <div class="grid gap-2 min-w-0">
+                  <label class="text-sm text-slate-600" for="micSharedCity">City</label>
+                  <input id="micSharedCity" class="input" ${editable ? '' : 'disabled'} value="${escapeHtml(shared.city || '')}" />
+                </div>
+                <div class="grid gap-2 min-w-0">
+                  <label class="text-sm text-slate-600" for="micSharedProvince">Province</label>
+                  <input id="micSharedProvince" class="input" ${editable ? '' : 'disabled'} value="${escapeHtml(shared.province || '')}" />
+                </div>
+              </div>
+              <div class="grid gap-2 min-w-0">
+                <label class="text-sm text-slate-600" for="micSharedPostcode">Postal code</label>
+                <input id="micSharedPostcode" class="input" ${editable ? '' : 'disabled'} value="${escapeHtml(shared.postcode || '')}" />
+              </div>
+            </div>
+          `;
+        }
+        bodyHtml += draft.people.map((person, index) => micPersonFieldsHtml(person, index, { editable, familyMode })).join('');
+        if(familyMode && phase === MIC.PHASE_FILL){
+          bodyHtml += `<button type="button" id="micAddPerson" class="btn btn-secondary">Add another person</button>`;
+        }
+        bodyHtml += `
+          <div class="grid gap-2 min-w-0">
+            <label class="text-sm text-slate-600" for="micDraftNotes">General notes (optional)</label>
+            <textarea id="micDraftNotes" rows="2" class="input" ${editable ? '' : 'disabled'}>${escapeHtml(draft.notes || '')}</textarea>
+          </div>
+        `;
+        if(phase === MIC.PHASE_REVIEW || phase === MIC.PHASE_SAVING){
+          bodyHtml += duplicateHintsHtml(draft);
+        }
+      }
+      els.body.innerHTML = bodyHtml;
+
+      const footer = [];
+      if(phase === MIC.PHASE_FILL){
+        footer.push(`<button type="button" id="micCancel" class="btn btn-secondary">Cancel</button>`);
+        footer.push(`<button type="button" id="micHandover" class="btn btn-primary">Hand over to administrator</button>`);
+      } else if(phase === MIC.PHASE_HANDOVER){
+        footer.push(`<button type="button" id="micAdminContinue" class="btn btn-primary">Administrator continue</button>`);
+      } else if(phase === MIC.PHASE_REVIEW || phase === MIC.PHASE_SAVING){
+        footer.push(`<button type="button" id="micCancel" class="btn btn-secondary">Cancel without saving</button>`);
+        footer.push(`<button type="button" id="micSave" class="btn btn-primary" ${phase === MIC.PHASE_SAVING ? 'disabled' : ''}>Re-authenticate and Save</button>`);
+      } else if(phase === MIC.PHASE_DONE){
+        footer.push(`<button type="button" id="micDone" class="btn btn-primary">Close</button>`);
+      }
+      els.footer.innerHTML = footer.join('');
+
+      document.getElementById('micAddPerson')?.addEventListener('click', () => {
+        syncMicSessionDraft();
+        const people = memberInfoSession.draft.people.slice();
+        if(people.length >= 12) return;
+        people.push(MIC.emptyPerson());
+        memberInfoSession.draft.people = people;
+        renderMemberInfoCollection();
+      });
+      document.getElementById('micCancel')?.addEventListener('click', () => {
+        if(phase === MIC.PHASE_REVIEW && !confirm('Cancel without saving? Entered information on this screen will be cleared.')) return;
+        memberInfoSession = MIC.clearSensitive(memberInfoSession);
+        exitCollectionMode();
+      });
+      document.getElementById('micHandover')?.addEventListener('click', () => {
+        syncMicSessionDraft();
+        const handed = MIC.markHandedOver(memberInfoSession);
+        if(!handed.ok){
+          setMemberInfoStatus(handed.errors[0] || 'Check required fields.', true);
+          return;
+        }
+        memberInfoSession = handed.session;
+        setMemberInfoStatus('');
+        renderMemberInfoCollection();
+      });
+      document.getElementById('micAdminContinue')?.addEventListener('click', () => {
+        memberInfoSession = MIC.beginAdminReview(memberInfoSession);
+        setMemberInfoStatus('Review the information, then re-authenticate to save.');
+        renderMemberInfoCollection();
+      });
+      document.getElementById('micSave')?.addEventListener('click', () => {
+        confirmMemberInfoSave();
+      });
+      document.getElementById('micDone')?.addEventListener('click', () => {
+        exitCollectionMode();
+      });
+    }
+
+    async function confirmMemberInfoSave(){
+      const MIC = MemberInfoCollection;
+      if(!memberInfoSession) return;
+      syncMicSessionDraft();
+      const checked = MIC.validateDraft(memberInfoSession.draft);
+      if(!checked.ok){
+        setMemberInfoStatus(checked.errors[0], true);
+        return;
+      }
+      memberInfoSession.draft = checked.draft;
+      if(!MIC.canSave(memberInfoSession)){
+        setMemberInfoStatus(memberInfoSession.savedOnce ? 'Already saved.' : 'Finish review before saving.', true);
+        return;
+      }
+
+      const expectedUid = memberInfoSession.startedByUid || '';
+      try{
+        if(window.ChurchCloud && typeof ChurchCloud.reauthenticateAdministrator === 'function'){
+          await ChurchCloud.reauthenticateAdministrator(expectedUid);
+        } else {
+          throw new Error('Administrator re-authentication is unavailable.');
+        }
+      }catch(err){
+        setMemberInfoStatus((err && err.message) || 'Re-authentication failed.', true);
+        return;
+      }
+
+      const started = MIC.beginSave(memberInfoSession);
+      if(!started.ok){
+        setMemberInfoStatus(started.error || 'Could not start save.', true);
+        return;
+      }
+      memberInfoSession = started.session;
+      renderMemberInfoCollection();
+
+      try{
+        const people = MIC.peopleForImport(memberInfoSession.draft);
+        const { working, added, updated } = applyImportedMembers(people, { mode: 'overwrite' });
+        state = working;
+        const ok = saveState();
+        if(!ok) throw new Error('Save failed (storage or cloud sync blocked).');
+        const finished = MIC.completeSave(memberInfoSession, started.saveToken, { ok: true, added, updated });
+        if(!finished.ok) throw new Error(finished.error || 'Duplicate save blocked.');
+        memberInfoSession = finished.session;
+        render();
+        toast(`Member information saved (added ${added}, updated ${updated})`);
+        setMemberInfoStatus('Saved. Collection screen cleared.');
+        renderMemberInfoCollection();
+      }catch(err){
+        const failed = MIC.failSave(memberInfoSession, started.saveToken, err && err.message);
+        memberInfoSession = failed.session;
+        setMemberInfoStatus(failed.error || 'Save failed.', true);
+        renderMemberInfoCollection();
+      }
+    }
+
+    function startOnDeviceCollection(kind){
+      if(typeof MemberInfoCollection === 'undefined'){
+        alert('member-info-collection.js failed to load.');
+        return;
+      }
+      const cloudUser = window.ChurchCloud && ChurchCloud.getUser ? ChurchCloud.getUser() : null;
+      if(window.ChurchCloud && ChurchCloud.isOfficialMode && ChurchCloud.isOfficialMode()){
+        if(!cloudUser || !ChurchModel.isAdmin(cloudUser)){
+          alert('Only an approved administrator can start on-device collection and confirm the later save.');
+          return;
+        }
+      }
+      const session = MemberInfoCollection.createSession({
+        kind,
+        startedByUid: cloudUser && cloudUser.uid ? cloudUser.uid : '',
+        startedByEmail: cloudUser && cloudUser.email ? cloudUser.email : ''
+      });
+      enterCollectionMode(session);
+    }
+
+    function openEmailMemberInfoForm(){
+      const MIC = MemberInfoCollection;
+      if(typeof MIC === 'undefined'){
+        alert('member-info-collection.js failed to load.');
+        return;
+      }
+      const intake = MIC.intakeConfig();
+      const backend = MIC.describeBackendRequirements();
+      openModal('Email information form', `
+        <div class="grid gap-3 text-sm text-slate-700">
+          <p>Prepare an email with a secure fillable form link for an individual or family. The recipient does <strong>not</strong> need an approved app account. Submissions go to a private intake queue for administrator review — not directly into official membership.</p>
+          <p class="text-xs text-slate-500 mb-0">${escapeHtml(MIC.EMAIL_ACCESS_NOTE)}</p>
+          <div class="grid gap-2">
+            <label class="text-sm text-slate-600" for="micEmailTo">Recipient email</label>
+            <input id="micEmailTo" type="email" class="input" placeholder="name@example.com" />
+          </div>
+          <div class="grid gap-2">
+            <span class="text-sm text-slate-600">Form type</span>
+            <div class="flex flex-wrap gap-2">
+              <label class="btn btn-secondary btn-sm"><input type="radio" name="micEmailKind" value="individual" checked /> Individual</label>
+              <label class="btn btn-secondary btn-sm"><input type="radio" name="micEmailKind" value="family" /> Family</label>
+            </div>
+          </div>
+          <div class="rounded-xl border p-3 text-xs text-slate-600">
+            <div class="font-semibold text-slate-800">Secure link status</div>
+            <p class="mt-1 mb-0">${intake.enabled
+              ? 'Intake is enabled. Compose will include a newly created token link (token only — no personal information in the URL).'
+              : 'Secure emailed intake is <strong>not provisioned yet</strong>. Cloud Functions (Blaze billing), private intake collections, and locked-down rules are required before links can accept submissions. Compose stays available for wording review only.'}</p>
+            <p class="mt-2 mb-0">${escapeHtml(backend.summary)}</p>
+          </div>
+          <p id="micEmailStatus" class="text-sm text-slate-600 mb-0" role="status"></p>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" id="micEmailGmail" class="btn btn-primary">Compose in Gmail</button>
+            <button type="button" id="micEmailMailto" class="btn btn-secondary">Open email app</button>
+            <button type="button" id="micEmailCopy" class="btn btn-secondary">Copy message</button>
+          </div>
         </div>
       `, 'max-w-2xl');
-      document.getElementById('btnDownloadCollectionExcel')?.addEventListener('click', exportFamilyCollectionTemplate);
+
+      const status = document.getElementById('micEmailStatus');
+      const selectedKind = () => {
+        const el = document.querySelector('input[name="micEmailKind"]:checked');
+        return el && el.value === 'family' ? MIC.KIND_FAMILY : MIC.KIND_INDIVIDUAL;
+      };
+
+      async function resolveFormUrl(){
+        if(!intake.enabled){
+          return MIC.liveAppUrl(getLiveAppUrl()) + intake.formPath + '#t=PENDING_SECURE_TOKEN';
+        }
+        if(!window.firebase || !firebase.functions) throw new Error('Cloud Functions SDK is not available.');
+        const kind = selectedKind();
+        const callable = firebase.functions().httpsCallable(intake.createLinkFunction);
+        const result = await callable({ kind, expiryHours: intake.defaultExpiryHours });
+        const token = result && result.data && result.data.token;
+        if(!token) throw new Error('The server did not return a form token.');
+        return MIC.buildFormUrl({ liveUrl: getLiveAppUrl(), token, formPath: intake.formPath });
+      }
+
+      async function compose(mode){
+        const email = (document.getElementById('micEmailTo') || {}).value || '';
+        if(!MIC.isValidEmail(email)){
+          status.textContent = 'Enter a valid recipient email.';
+          return;
+        }
+        const kind = selectedKind();
+        try{
+          const formUrl = await resolveFormUrl();
+          if(!intake.enabled){
+            status.textContent = 'Draft uses a placeholder link. Do not send until Cloud Functions intake is provisioned.';
+          } else {
+            status.textContent = 'Secure link ready. Sending this form does not create an app user.';
+          }
+          const opts = { kind, formUrl };
+          if(mode === 'gmail') window.open(MIC.buildGmailComposeUrl(email, opts), '_blank', 'noopener');
+          else if(mode === 'mailto') window.location.href = MIC.buildMailtoUrl(email, opts);
+          else {
+            const text = MIC.emailSubject(kind) + '\n\n' + MIC.emailBody(opts);
+            await navigator.clipboard.writeText(text);
+            status.textContent = (status.textContent ? status.textContent + ' ' : '') + 'Message copied.';
+          }
+        }catch(err){
+          status.textContent = (err && err.message) || 'Could not prepare the email.';
+        }
+      }
+
+      document.getElementById('micEmailGmail')?.addEventListener('click', () => compose('gmail'));
+      document.getElementById('micEmailMailto')?.addEventListener('click', () => compose('mailto'));
+      document.getElementById('micEmailCopy')?.addEventListener('click', () => compose('copy'));
+    }
+
+    function refreshMemberInfoIntakePanel(){
+      const status = document.getElementById('memberInfoIntakeBackendStatus');
+      const list = document.getElementById('memberInfoIntakeList');
+      if(!status || typeof MemberInfoCollection === 'undefined') return;
+      const backend = MemberInfoCollection.describeBackendRequirements();
+      const intake = MemberInfoCollection.intakeConfig();
+      status.textContent = intake.enabled
+        ? 'Secure intake is enabled. Review submissions here before creating or updating official membership records.'
+        : ('Secure intake is not provisioned. ' + backend.billing + ' Required functions: '
+          + backend.functions.map(f => f.name).join(', ') + '.');
+      if(list && !intake.enabled){
+        list.innerHTML = '<p class="mb-0">Inbox stays empty until Cloud Functions write private submissions. Official membership, services, attendance, and audits are unchanged by this panel.</p>';
+      }
+    }
+
+    function openCollectMemberInfoHelp(){
+      openModal('Collect member information', `
+        <div class="grid gap-4 text-sm text-slate-700">
+          <p>Choose how to collect membership details. There is no download/upload step for this workflow. Backup and recovery tools stay under Settings / Export.</p>
+          <div class="rounded-xl border p-3">
+            <div class="font-semibold">Fill in on this device</div>
+            <p class="mt-1 text-slate-600">Start collection mode (Individual or Family). The member fills the form while church records stay hidden, then hands the device back. You review, re-authenticate with your Google account, and save directly.</p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button type="button" id="btnCollectOnDeviceIndividual" class="btn btn-primary">Individual on this device</button>
+              <button type="button" id="btnCollectOnDeviceFamily" class="btn btn-secondary">Family on this device</button>
+            </div>
+          </div>
+          <div class="rounded-xl border p-3">
+            <div class="font-semibold">Email information form</div>
+            <p class="mt-1 text-slate-600">Prepare a secure fillable form link for someone off-site. They submit to a private inbox for your review. Sending the form does not create an app user or grant church-record access.</p>
+            <div class="mt-3 flex flex-wrap gap-2">
+              <button type="button" id="btnCollectEmailForm" class="btn btn-secondary">Email information form</button>
+            </div>
+          </div>
+        </div>
+      `, 'max-w-2xl');
+      document.getElementById('btnCollectOnDeviceIndividual')?.addEventListener('click', () => startOnDeviceCollection(MemberInfoCollection.KIND_INDIVIDUAL));
+      document.getElementById('btnCollectOnDeviceFamily')?.addEventListener('click', () => startOnDeviceCollection(MemberInfoCollection.KIND_FAMILY));
+      document.getElementById('btnCollectEmailForm')?.addEventListener('click', () => openEmailMemberInfoForm());
     }
 
     function normalizeHeader(h){

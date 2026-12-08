@@ -618,10 +618,20 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-08.14'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-08.14'"));
+  assert.ok(html.includes('Build 2026-12-08.15'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-08.15'"));
   assert.ok(html.includes('Remove user deletes their app access profile'));
   assert.ok(html.includes('id="cloudInviteUsersPanel"'));
+  assert.ok(html.includes('id="memberInfoIntakePanel"'));
+  assert.ok(html.includes('id="memberInfoCollectionRoot"'));
+  assert.ok(html.includes('Fill in on this device'));
+  assert.ok(html.includes('Email information form'));
+  assert.ok(html.includes('Hand over to administrator'));
+  assert.ok(html.includes('Re-authenticate and Save'));
+  assert.ok(html.includes('body.collection-mode'));
+  assert.ok(html.includes('src="member-info-collection.js"'));
+  assert.ok(!html.includes('Download Family Collection Excel'));
+  assert.ok(!html.includes('Open Form</a>'));
   assert.ok(html.includes('id="btnInviteGmail"') && html.includes('id="btnInviteMailto"') && html.includes('id="btnInviteCopyMessage"') && html.includes('id="btnInviteCopyLink"'));
   assert.ok(html.includes('Sharing the live app link does') && html.includes('not</strong> grant access'));
   assert.ok(html.includes('does not send or deliver email') || html.includes('never sends email by itself'));
@@ -629,6 +639,7 @@ async function main() {
   assert.ok(html.includes('src="app-config.js"') && html.includes('src="invite-users.js"'));
   assert.ok(html.includes('https://tjckw-service-membership-recorder.web.app/'));
   assert.ok(fs.readFileSync(path.join(__dirname, 'app-config.js'), 'utf8').includes("CANONICAL_LIVE_APP_URL: 'https://tjckw-service-membership-recorder.web.app/'"));
+  assert.ok(fs.readFileSync(path.join(__dirname, 'app-config.js'), 'utf8').includes('MEMBER_INFO_INTAKE'));
   assert.ok(html.includes('id="helpDatabaseBody"') && html.includes('id="helpDriveBody"'), 'database and Drive help are both kept');
   assert.ok(html.includes('records save to the shared database') || html.includes('live membership records save to the shared database'));
   assert.ok(html.includes('JSON exports are backups') || html.includes('JSON export is a separate backup'));
@@ -636,6 +647,8 @@ async function main() {
   assert.ok(html.includes('id="emulatorSignIn"'));
   const clientSource = fs.readFileSync(path.join(__dirname, 'firebase-client.js'), 'utf8');
   assert.ok(clientSource.includes("hideControl('cloudInviteUsersPanel'"), 'Invite users stays administrator-only');
+  assert.ok(clientSource.includes("hideControl('memberInfoIntakePanel'"), 'Information form inbox stays administrator-only');
+  assert.ok(clientSource.includes('reauthenticateAdministrator'));
   assert.ok(clientSource.includes('signInWithEmailAndPassword'));
   assert.ok(!clientSource.includes('signInWithRedirect'));
   // Shared design-system rules (v2-design.css) replace the per-panel styling.

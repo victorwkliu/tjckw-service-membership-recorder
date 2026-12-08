@@ -2002,6 +2002,48 @@
     await auth.signInWithPopup(provider);
   }
 
+  // Step-up check before confirming on-device member-info saves. Uses the signed-in
+  // administrator's existing Google account — never a shared password.
+  async function reauthenticateAdministrator(expectedUid) {
+    if (!firebaseReady()) {
+      throw new Error(firebaseInitError || 'Firebase is still starting. Wait a moment, then try again.');
+    }
+    const current = auth && auth.currentUser;
+    if (!current) throw new Error('Sign in as an administrator before confirming this save.');
+    const expected = String(expectedUid || '').trim();
+    if (expected && current.uid !== expected) {
+      throw new Error('Re-authenticate with the same administrator account that started collection mode.');
+    }
+    if (!user || !ChurchModel.isAdmin(user)) {
+      throw new Error('Only an approved administrator can confirm this save.');
+    }
+    if (emulator && current.email && typeof auth.signInWithEmailAndPassword === 'function'
+      && (!current.providerData || !current.providerData.some((p) => p && p.providerId === 'google.com'))) {
+      // Emulator email accounts cannot use Google reauth; signing in again with the same test email proves presence.
+      await auth.signInWithEmailAndPassword(current.email, 'emulator-test');
+    } else {
+      const provider = new firebase.auth.GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      if (typeof current.reauthenticateWithPopup === 'function') {
+        await current.reauthenticateWithPopup(provider);
+      } else {
+        await auth.signInWithPopup(provider);
+      }
+    }
+    const after = auth.currentUser;
+    if (!after) throw new Error('Re-authentication did not finish.');
+    if (expected && after.uid !== expected) {
+      throw new Error('Re-authentication used a different Google account. Use the same administrator account.');
+    }
+    if (after.uid !== current.uid) {
+      throw new Error('Re-authentication switched accounts. Use the same administrator account.');
+    }
+    if (!user || !ChurchModel.isAdmin(user) || user.uid !== after.uid) {
+      throw new Error('Only an approved administrator can confirm this save.');
+    }
+    return after;
+  }
+
   // The Auth emulator stores the finished Google sign-in in the emulator
   // page's own storage, then asks this page to read it through an iframe.
   // iPad Safari blocks that iframe, so the app comes back with no account.
@@ -2127,6 +2169,7 @@
     }
     hideControl('cloudImportPanel', !access.showSettings);
     hideControl('cloudInviteUsersPanel', !access.showSettings);
+    hideControl('memberInfoIntakePanel', !access.showSettings);
     hideControl('cloudUsersPanel', !access.showSettings);
     const settingsTab = document.getElementById('tabSettings');
     if (!roleGuardSwitching && settingsTab && !access.showSettings && typeof settingsTab.getAttribute === 'function' && settingsTab.getAttribute('aria-selected') === 'true') {
@@ -2504,6 +2547,7 @@
     pendingOps,
     retry: () => persist(false),
     signOut,
+    reauthenticateAdministrator,
     openMigrationPreview,
     ensureRange,
     attendanceRange: () => ({ from: coveredFrom, live: rangeSynced }),
