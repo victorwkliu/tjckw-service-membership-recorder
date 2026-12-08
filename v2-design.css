@@ -1055,43 +1055,152 @@ body:not(.cloud-official) #btnRestoreServiceTypesInline { display: none !importa
 .tjc-account-menu.hidden { display: none; }
 
 /* ---- Appearance: Dark color scheme ------------------------------------
-   Tokens redefine under the resolved data-color-scheme. The logo image is
-   never filtered or recoloured. Preference is browser-local only. */
+   Neutral black/charcoal (Cursor-like), no blue tint. Logo never filtered.
+   Preference is browser-local only. Success / warning / danger stay distinct. */
 html[data-color-scheme="dark"] {
   color-scheme: dark;
-  --tjc-primary: #D7E3EE;
-  --tjc-primary-hover: #F2F6FA;
-  --tjc-accent: #6FA6D2;
-  --tjc-accent-hover: #8BB8DB;
+  --tjc-primary: #E6E6E6;
+  --tjc-primary-hover: #FFFFFF;
+  --tjc-accent: #D0D0D0;
+  --tjc-accent-hover: #E6E6E6;
   --tjc-success: #3FAF78;
   --tjc-warning: #E0B35A;
-  --tjc-surface-secondary: #243444;
-  --tjc-accent-soft: #1D3348;
-  --tjc-accent-ink: #B7D3EA;
-  --tjc-success-soft: #1C3A2C;
+  --tjc-surface-secondary: #242424;
+  --tjc-accent-soft: #2A2A2A;
+  --tjc-accent-ink: #E6E6E6;
+  --tjc-success-soft: #163528;
   --tjc-success-ink: #A7D8BE;
   --tjc-warning-soft: #3A3018;
   --tjc-warning-ink: #F0D39A;
   --tjc-danger: #E07A73;
   --tjc-danger-soft: #3A2221;
   --tjc-danger-ink: #F0B4AF;
-  --tjc-bg: #121A22;
-  --tjc-surface: #1A2430;
-  --tjc-border: #334455;
-  --tjc-border-strong: #4A5D70;
-  --tjc-text: #E8EEF4;
-  --tjc-text-2: #C2CDD8;
-  --tjc-muted: #93A4B4;
-  --tjc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 1px rgba(0, 0, 0, 0.2);
-  --tjc-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
-  --tjc-ring: 0 0 0 3px rgba(111, 166, 210, 0.45);
-  --tjc-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23C2CDD8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --tjc-bg: #0B0B0B;
+  --tjc-surface: #181818;
+  --tjc-border: #383838;
+  --tjc-border-strong: #4A4A4A;
+  --tjc-text: #E6E6E6;
+  --tjc-text-2: #AAAAAA;
+  --tjc-muted: #AAAAAA;
+  --tjc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45), 0 1px 1px rgba(0, 0, 0, 0.25);
+  --tjc-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.55);
+  --tjc-ring: 0 0 0 3px rgba(230, 230, 230, 0.35);
+  --tjc-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23AAAAAA' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 html[data-color-scheme="dark"] .tjc-body,
 html[data-color-scheme="dark"] body {
   background: var(--tjc-bg);
   color: var(--tjc-text);
+}
+
+html[data-color-scheme="dark"] .tjc-header {
+  background: color-mix(in srgb, var(--tjc-surface) 96%, transparent);
+  border-bottom-color: var(--tjc-border);
+}
+
+/* Inputs and raised controls use #242424; cards/dialogs stay #181818 */
+html[data-color-scheme="dark"] .input,
+html[data-color-scheme="dark"] .select,
+html[data-color-scheme="dark"] textarea.input,
+html[data-color-scheme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+html[data-color-scheme="dark"] select,
+html[data-color-scheme="dark"] textarea {
+  background-color: var(--tjc-surface-secondary) !important;
+  color: var(--tjc-text) !important;
+  border-color: var(--tjc-border-strong) !important;
+}
+html[data-color-scheme="dark"] .input:hover,
+html[data-color-scheme="dark"] .select:hover,
+html[data-color-scheme="dark"] input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):hover,
+html[data-color-scheme="dark"] select:hover,
+html[data-color-scheme="dark"] textarea:hover {
+  border-color: #555555 !important;
+  background-color: #2A2A2A !important;
+}
+html[data-color-scheme="dark"] .input:focus,
+html[data-color-scheme="dark"] .select:focus,
+html[data-color-scheme="dark"] input:focus,
+html[data-color-scheme="dark"] select:focus,
+html[data-color-scheme="dark"] textarea:focus {
+  border-color: #6A6A6A !important;
+  box-shadow: var(--tjc-ring);
+}
+
+html[data-color-scheme="dark"] .btn:hover:not(:disabled):not([aria-disabled="true"]),
+html[data-color-scheme="dark"] .btn-primary:hover:not(:disabled):not([aria-disabled="true"]),
+html[data-color-scheme="dark"] .btn-secondary:hover:not(:disabled):not([aria-disabled="true"]),
+html[data-color-scheme="dark"] .btn-ghost:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: #2A2A2A;
+  border-color: var(--tjc-border-strong);
+  color: var(--tjc-text);
+}
+html[data-color-scheme="dark"] .btn:active:not(:disabled):not([aria-disabled="true"]),
+html[data-color-scheme="dark"] .btn-primary:active:not(:disabled):not([aria-disabled="true"]),
+html[data-color-scheme="dark"] .btn-secondary:active:not(:disabled):not([aria-disabled="true"]),
+html[data-color-scheme="dark"] .btn-ghost:active:not(:disabled):not([aria-disabled="true"]) {
+  background: #333333;
+  border-color: #555555;
+  color: #FFFFFF;
+}
+html[data-color-scheme="dark"] .btn:focus-visible,
+html[data-color-scheme="dark"] .tjc-tab:focus-visible,
+html[data-color-scheme="dark"] .segmented > button:focus-visible,
+html[data-color-scheme="dark"] .input:focus-visible,
+html[data-color-scheme="dark"] .select:focus-visible {
+  box-shadow: var(--tjc-ring);
+}
+
+/* Nav / segmented: track on card surface; selected tab is raised charcoal */
+html[data-color-scheme="dark"] .tjc-nav-list,
+html[data-color-scheme="dark"] .segmented {
+  background: #141414;
+  border-color: var(--tjc-border);
+}
+html[data-color-scheme="dark"] .tjc-tab {
+  color: var(--tjc-text-2);
+}
+html[data-color-scheme="dark"] .tjc-tab:hover {
+  background: #2A2A2A;
+  color: var(--tjc-text);
+}
+html[data-color-scheme="dark"] .tjc-tab[aria-selected="true"] {
+  background: var(--tjc-surface-secondary);
+  color: var(--tjc-text);
+  box-shadow: inset 0 0 0 1px var(--tjc-border-strong);
+}
+html[data-color-scheme="dark"] .tjc-tab[aria-selected="true"] .icon {
+  color: var(--tjc-text);
+}
+html[data-color-scheme="dark"] .segmented > button:hover {
+  background: #2A2A2A;
+  color: var(--tjc-text);
+}
+html[data-color-scheme="dark"] .segmented > button[aria-pressed="true"] {
+  background: var(--tjc-surface-secondary);
+  color: var(--tjc-text);
+  box-shadow: inset 0 0 0 1px var(--tjc-border-strong);
+}
+html[data-color-scheme="dark"] .segmented > button[data-level="view"][aria-pressed="true"],
+html[data-color-scheme="dark"] .segmented > button[data-level="edit"][aria-pressed="true"] {
+  background: #333333;
+  color: #FFFFFF;
+}
+html[data-color-scheme="dark"] .check:hover {
+  background: #2A2A2A;
+}
+html[data-color-scheme="dark"] .tjc-avatar {
+  background: var(--tjc-surface-secondary);
+  color: var(--tjc-text);
+  border-color: var(--tjc-border-strong);
+}
+html[data-color-scheme="dark"] .tjc-avatar:hover:not(:disabled) {
+  border-color: #6A6A6A;
+  background: #2A2A2A;
+}
+html[data-color-scheme="dark"] .tjc-account-menu {
+  background: var(--tjc-surface);
+  border-color: var(--tjc-border);
 }
 
 /* Common Tailwind / utility surfaces used across screens and dialogs */
@@ -1134,44 +1243,122 @@ html[data-color-scheme="dark"] .shadow-md {
   box-shadow: var(--tjc-shadow-md);
 }
 
-html[data-color-scheme="dark"] #toast {
+html[data-color-scheme="dark"] #toast,
+html[data-color-scheme="dark"] #modal > div,
+html[data-color-scheme="dark"] #authGate > div,
+html[data-color-scheme="dark"] #helpModal > div,
+html[data-color-scheme="dark"] #conflictModal > div,
+html[data-color-scheme="dark"] #memberInfoCollectionRoot .mic-panel {
   background: var(--tjc-surface) !important;
   color: var(--tjc-text) !important;
   border-color: var(--tjc-border) !important;
 }
-html[data-color-scheme="dark"] #modal > div,
-html[data-color-scheme="dark"] #authGate > div,
-html[data-color-scheme="dark"] #helpModal > div {
-  background: var(--tjc-surface) !important;
-  color: var(--tjc-text) !important;
-  border-color: var(--tjc-border) !important;
+html[data-color-scheme="dark"] #memberInfoCollectionRoot {
+  background: var(--tjc-bg) !important;
+}
+html[data-color-scheme="dark"] #memberInfoCollectionRoot .mic-person,
+html[data-color-scheme="dark"] #memberInfoCollectionRoot .mic-shared {
+  background: var(--tjc-surface-secondary);
+  border-color: var(--tjc-border);
 }
 html[data-color-scheme="dark"] .tjc-file-status {
   background: var(--tjc-surface-secondary) !important;
   color: var(--tjc-text-2) !important;
   border-color: var(--tjc-border) !important;
 }
+html[data-color-scheme="dark"] .tjc-card,
+html[data-color-scheme="dark"] .rounded-2xl.border,
+html[data-color-scheme="dark"] .rounded-xl.border {
+  background-color: var(--tjc-surface);
+  border-color: var(--tjc-border);
+  color: var(--tjc-text);
+}
+html[data-color-scheme="dark"] table,
 html[data-color-scheme="dark"] table thead th,
+html[data-color-scheme="dark"] .table-scroll,
 html[data-color-scheme="dark"] .att-cal,
-html[data-color-scheme="dark"] .family-tree-branch {
+html[data-color-scheme="dark"] .family-tree-branch,
+html[data-color-scheme="dark"] .family-dir-card,
+html[data-color-scheme="dark"] .mem-card,
+html[data-color-scheme="dark"] .status-pill {
   background: var(--tjc-surface) !important;
   color: var(--tjc-text) !important;
   border-color: var(--tjc-border) !important;
 }
+html[data-color-scheme="dark"] table thead th,
+html[data-color-scheme="dark"] .family-tree-branch-head,
+html[data-color-scheme="dark"] .data-files-card .df-block {
+  background: var(--tjc-surface-secondary) !important;
+  color: var(--tjc-text) !important;
+  border-color: var(--tjc-border) !important;
+}
 html[data-color-scheme="dark"] .att-cal-title,
-html[data-color-scheme="dark"] .family-tree-member-name {
+html[data-color-scheme="dark"] .family-tree-member-name,
+html[data-color-scheme="dark"] .svc-heading,
+html[data-color-scheme="dark"] .mem-title {
   color: var(--tjc-text) !important;
 }
 html[data-color-scheme="dark"] .att-cal-nav button {
-  background: var(--tjc-surface) !important;
+  background: var(--tjc-surface-secondary) !important;
   color: var(--tjc-text) !important;
   border-color: var(--tjc-border-strong) !important;
 }
+html[data-color-scheme="dark"] .att-cal-nav button:hover {
+  background: #2A2A2A !important;
+}
+html[data-color-scheme="dark"] .att-cal-cell.is-open {
+  background: var(--tjc-surface-secondary) !important;
+  color: var(--tjc-text) !important;
+  border-color: var(--tjc-border-strong) !important;
+}
+html[data-color-scheme="dark"] .att-cal-cell.is-empty,
+html[data-color-scheme="dark"] .att-cal-swatch.is-empty {
+  background: #141414 !important;
+  color: var(--tjc-muted) !important;
+  border-color: var(--tjc-border) !important;
+}
+html[data-color-scheme="dark"] .att-cal-cell.is-today {
+  box-shadow: inset 0 0 0 2px #E6E6E6 !important;
+}
+html[data-color-scheme="dark"] .attendance-row,
+html[data-color-scheme="dark"] .att-row {
+  border-color: var(--tjc-border) !important;
+  color: var(--tjc-text);
+}
+html[data-color-scheme="dark"] .attendance-row:hover,
+html[data-color-scheme="dark"] .att-row:hover {
+  background: #2A2A2A !important;
+}
+html[data-color-scheme="dark"] .attendance-row.is-present,
+html[data-color-scheme="dark"] .att-row.is-present {
+  background: var(--tjc-success-soft) !important;
+  border-color: var(--tjc-success) !important;
+}
+html[data-color-scheme="dark"] .attendance-row .att-meta,
 html[data-color-scheme="dark"] .family-dir-side,
 html[data-color-scheme="dark"] .family-dir-contact,
 html[data-color-scheme="dark"] .family-tree-member-meta,
 html[data-color-scheme="dark"] .family-tree-branch-label {
   color: var(--tjc-muted) !important;
+}
+
+/* Connection / saved badges keep green success tones */
+html[data-color-scheme="dark"] .badge[data-tone="success"],
+html[data-color-scheme="dark"] #cloudConnBadge[data-tone="success"],
+html[data-color-scheme="dark"] #cloudSaveBadge[data-tone="success"] {
+  background: var(--tjc-success-soft) !important;
+  color: var(--tjc-success-ink) !important;
+  border-color: #2F6B4D !important;
+}
+html[data-color-scheme="dark"] .badge[data-tone="warning"],
+html[data-color-scheme="dark"] .alert:not([data-tone]) {
+  background: var(--tjc-warning-soft) !important;
+  color: var(--tjc-warning-ink) !important;
+}
+html[data-color-scheme="dark"] .badge[data-tone="danger"],
+html[data-color-scheme="dark"] .alert[data-tone="danger"] {
+  background: var(--tjc-danger-soft) !important;
+  color: var(--tjc-danger-ink) !important;
 }
 
 /* Logo artwork stays unmodified in every appearance */

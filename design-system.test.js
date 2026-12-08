@@ -112,6 +112,18 @@ test('Appearance control and dark scheme tokens exist without altering the logo'
   assert.ok(/\.btn-primary[^{]*\{[^}]*background:\s*var\(--tjc-surface\)/.test(css) || /\.btn-primary\s*\{[^}]*background:\s*var\(--tjc-surface\)/.test(css));
   assert.ok(/\.btn:active:not\(:disabled\)/.test(css));
   assert.ok(/html\[data-color-scheme="dark"\]\s*\.tjc-logo\s*\{[^}]*filter:\s*none/.test(css));
+  // Neutral charcoal dark scheme (no blue tint); logo and success/warning/danger preserved.
+  const darkBlock = (css.match(/html\[data-color-scheme="dark"\]\s*\{[\s\S]*?\n\}/) || [''])[0];
+  assert.ok(darkBlock.includes('--tjc-bg: #0B0B0B'));
+  assert.ok(darkBlock.includes('--tjc-surface: #181818'));
+  assert.ok(darkBlock.includes('--tjc-surface-secondary: #242424'));
+  assert.ok(darkBlock.includes('--tjc-border: #383838'));
+  assert.ok(darkBlock.includes('--tjc-text: #E6E6E6'));
+  assert.ok(darkBlock.includes('--tjc-text-2: #AAAAAA'));
+  assert.ok(darkBlock.includes('--tjc-success: #3FAF78'));
+  assert.ok(darkBlock.includes('--tjc-warning: #E0B35A'));
+  assert.ok(darkBlock.includes('--tjc-danger: #E07A73'));
+  assert.ok(!/#121A22|#1A2430|#6FA6D2|#243444/i.test(darkBlock), 'old blue-tinted dark tokens removed');
 });
 
 if (failures) {

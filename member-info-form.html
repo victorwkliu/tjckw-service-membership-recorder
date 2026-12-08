@@ -20,7 +20,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.15" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.16" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <style>
     html, body { max-width: 100%; overflow-x: hidden; }
@@ -50,10 +50,22 @@
       font-size: 0.8125rem;
       line-height: 1.4;
     }
+    html[data-color-scheme="dark"] body {
+      background: var(--tjc-bg, #0B0B0B);
+      color: var(--tjc-text, #E6E6E6);
+    }
+    html[data-color-scheme="dark"] .mic-card {
+      background: var(--tjc-surface, #181818);
+      border-color: var(--tjc-border, #383838);
+    }
+    html[data-color-scheme="dark"] .mic-person {
+      background: var(--tjc-surface-secondary, #242424);
+      border-color: var(--tjc-border, #383838);
+    }
     html[data-color-scheme="dark"] .mic-note {
-      border-color: #92400e;
-      background: #451a03;
-      color: #fde68a;
+      border-color: #6B5420;
+      background: #3A3018;
+      color: #F0D39A;
     }
     .mic-person {
       border: 1px solid var(--tjc-border, #e2e8f0);
