@@ -614,11 +614,13 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-08.12'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-08.12'"));
+  assert.ok(html.includes('Build 2026-12-08.13'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-08.13'"));
   assert.ok(html.includes('id="cloudInviteUsersPanel"'));
   assert.ok(html.includes('id="btnInviteGmail"') && html.includes('id="btnInviteMailto"') && html.includes('id="btnInviteCopyMessage"') && html.includes('id="btnInviteCopyLink"'));
   assert.ok(html.includes('Sharing the live app link does') && html.includes('not</strong> grant access'));
+  assert.ok(html.includes('does not send or deliver email') || html.includes('never sends email by itself'));
+  assert.ok(html.includes('id="appearanceSelect"'));
   assert.ok(html.includes('src="app-config.js"') && html.includes('src="invite-users.js"'));
   assert.ok(html.includes('https://tjckw-service-membership-recorder.web.app/'));
   assert.ok(fs.readFileSync(path.join(__dirname, 'app-config.js'), 'utf8').includes("CANONICAL_LIVE_APP_URL: 'https://tjckw-service-membership-recorder.web.app/'"));
@@ -634,7 +636,8 @@ async function main() {
   // Shared design-system rules (v2-design.css) replace the per-panel styling.
   const designCss = fs.readFileSync(path.join(__dirname, 'v2-design.css'), 'utf8');
   assert.ok(html.includes('href="v2-design.css'));
-  assert.ok(/\.select\s*\{[^}]*appearance:\s*none[^}]*background-image:\s*url/.test(designCss));
+  assert.ok(/\.select\s*\{[^}]*appearance:\s*none[^}]*background-image:\s*var\(--tjc-select-chevron\)/.test(designCss));
+  assert.ok(designCss.includes('--tjc-select-chevron: url('));
   assert.ok(/\.role-grid\s*\{[^}]*display:\s*grid/.test(designCss));
   assert.ok(/\.segmented\s*>\s*button/.test(designCss));
   assert.strictEqual(html.includes('#rolesPermissionsPanel #roleSelect'), false);

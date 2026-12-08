@@ -26,7 +26,7 @@ Rules: implementation alone is not a pass; preserve earlier verified evidence un
 | **Blocked criteria** | **0** |
 | **Current work** | **Release checklist closed** for Build **2026-12-07.11** cutover (A+B+C + physical smoke). |
 | **Blockers** | None for required launch criteria. |
-| **Next action** | Separate follow-ups only: review Hosting cutover candidate **2026-12-08.12** (church-branded URL + invite Gmail flow); optional TEST cleanup (needs approval). |
+| **Next action** | Separate follow-ups only: review UI candidate **2026-12-08.13** (invite wording + buttons + Appearance); optional TEST cleanup (needs approval). |
 
 **Open Dev criteria:** **none** (37/37).  
 **Open required Prod criteria:** **none** (28/28).
@@ -815,3 +815,5 @@ Conditional Stage 8 rollback is tracked separately and is **not** included in th
 - **2026-12-08 ~10:24 — Post-launch enhancement (not a reopen):** Administrator-only Settings **Invite users** (mailto + copy invitation + copy live link); Build candidate **2026-12-08.11** includes .12 sign-in init gate. Launch checklist remains closed. TEST records not deleted.
 - **2026-12-08 ~10:35 — Candidate Build 2026-12-08.11 prepared on branch (unpublished):** Invite users Settings panel + retained .12 Firebase init gate; `npm test` green including `invite-users.test.js`. Feature branch push only — **do not publish** Pages until reviewed. Launch checklist still closed **8/8 · 28/28**. TEST records retained.
 - **2026-12-08 ~12:00 — Hosting URL cutover prepared (not deployed):** Preferred Hosting site `tjckw-service-membership-recorder` created in project `tjckw-service-membership` (URL `https://tjckw-service-membership-recorder.web.app/`). Candidate Build **2026-12-08.12** centralizes that canonical URL, adds Compose in Gmail + Open email app invite flow, Hosting allowlist in `firebase.json` / `.firebaserc`. Pages left unchanged; no redirect/disable. Awaiting review before Hosting deploy and Auth domain confirmation. TEST/records/roles/rules untouched.
+- **2026-12-08 ~12:05 — Hosting deploy authorized and completed:** Build **2026-12-08.12** (`7f85413`) deployed `--only hosting:app` to `https://tjckw-service-membership-recorder.web.app/`. Auth domain confirmed. Pages unchanged.
+- **2026-12-08 ~12:30 — Post-hosting UI candidate (unpublished):** Build **2026-12-08.13** — invite draft wording, neutral light buttons with pressed states, Appearance System/Light/Dark (local only). Hosting/Pages not updated until review.

@@ -68,6 +68,7 @@
   --tjc-text-sm: 0.875rem;
   --tjc-text-md: 1rem;
   --tjc-text-lg: 1.125rem;
+  --tjc-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233E4F5F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
 }
 
 @media (pointer: coarse) {
@@ -105,6 +106,8 @@
   }
 
   /* ---- Buttons ------------------------------------------------------- */
+  /* Light mode defaults stay neutral/light. Darker fill appears only while pressed.
+     Destructive stays recognizable. Selected/toggle uses aria-pressed / aria-selected. */
   .btn {
     display: inline-flex;
     align-items: center;
@@ -112,8 +115,10 @@
     gap: var(--tjc-space-2);
     min-height: var(--tjc-touch);
     padding: 0 var(--tjc-space-4);
-    border: 1px solid transparent;
+    border: 1px solid var(--tjc-border-strong);
     border-radius: var(--tjc-radius-md);
+    background: var(--tjc-surface);
+    color: var(--tjc-primary);
     font-family: inherit;
     font-size: var(--tjc-text-sm);
     font-weight: 600;
@@ -124,26 +129,73 @@
     -webkit-tap-highlight-color: transparent;
     transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
   }
-  .btn:disabled, .btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+  .btn:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--tjc-surface-secondary); }
+  .btn:active:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--tjc-primary);
+    border-color: var(--tjc-primary);
+    color: #fff;
+  }
+  .btn:focus-visible { box-shadow: var(--tjc-ring); }
+  .btn:disabled, .btn[aria-disabled="true"] {
+    opacity: 0.48;
+    cursor: not-allowed;
+    background: var(--tjc-surface-secondary);
+    color: var(--tjc-muted);
+    border-color: var(--tjc-border);
+  }
+  .btn[aria-pressed="true"],
+  .btn[aria-selected="true"],
+  .btn.is-selected {
+    background: var(--tjc-accent-soft);
+    border-color: var(--tjc-accent);
+    color: var(--tjc-accent-ink);
+  }
   .btn-sm { min-height: var(--tjc-control-compact); padding: 0 var(--tjc-space-3); font-size: 0.8125rem; }
 
-  /* Primary: the one main action on a screen */
-  .btn-primary { background: var(--tjc-primary); color: #fff; }
-  .btn-primary:hover:not(:disabled) { background: var(--tjc-primary-hover); }
+  /* Primary: same light shell; slightly stronger border to mark the main action */
+  .btn-primary {
+    background: var(--tjc-surface);
+    color: var(--tjc-primary);
+    border-color: var(--tjc-border-strong);
+    box-shadow: var(--tjc-shadow-sm);
+  }
+  .btn-primary:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--tjc-surface-secondary); }
+  .btn-primary:active:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--tjc-primary);
+    border-color: var(--tjc-primary);
+    color: #fff;
+    box-shadow: none;
+  }
 
-  /* Secondary: everything else that is safe */
+  /* Secondary: safe companion actions */
   .btn-secondary { background: var(--tjc-surface); color: var(--tjc-primary); border-color: var(--tjc-border-strong); }
-  .btn-secondary:hover:not(:disabled) { background: var(--tjc-surface-secondary); }
+  .btn-secondary:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--tjc-surface-secondary); }
+  .btn-secondary:active:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--tjc-primary);
+    border-color: var(--tjc-primary);
+    color: #fff;
+  }
 
-  /* Quiet: low emphasis, no outline */
-  .btn-ghost { background: transparent; color: var(--tjc-text-2); }
-  .btn-ghost:hover:not(:disabled) { background: var(--tjc-surface-secondary); color: var(--tjc-primary); }
+  /* Quiet: low emphasis */
+  .btn-ghost { background: transparent; color: var(--tjc-text-2); border-color: transparent; box-shadow: none; }
+  .btn-ghost:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--tjc-surface-secondary); color: var(--tjc-primary); border-color: var(--tjc-border); }
+  .btn-ghost:active:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--tjc-primary);
+    border-color: var(--tjc-primary);
+    color: #fff;
+  }
 
-  /* Destructive: outlined until the person is confirming */
+  /* Destructive: outlined by default; solid only for the confirming control */
   .btn-danger { background: var(--tjc-surface); color: var(--tjc-danger); border-color: #E2B3AE; }
-  .btn-danger:hover:not(:disabled) { background: var(--tjc-danger-soft); border-color: var(--tjc-danger); }
-  .btn-danger-solid { background: var(--tjc-danger); color: #fff; }
-  .btn-danger-solid:hover:not(:disabled) { background: #9B2D27; }
+  .btn-danger:hover:not(:disabled):not([aria-disabled="true"]) { background: var(--tjc-danger-soft); border-color: var(--tjc-danger); }
+  .btn-danger:active:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--tjc-danger);
+    border-color: var(--tjc-danger);
+    color: #fff;
+  }
+  .btn-danger-solid { background: var(--tjc-danger); color: #fff; border-color: var(--tjc-danger); }
+  .btn-danger-solid:hover:not(:disabled):not([aria-disabled="true"]) { background: #9B2D27; border-color: #9B2D27; }
+  .btn-danger-solid:active:not(:disabled):not([aria-disabled="true"]) { background: #7F241F; border-color: #7F241F; color: #fff; }
 
   /* ---- Fields -------------------------------------------------------- */
   .field { display: grid; gap: 0.375rem; min-width: 0; }
@@ -171,7 +223,7 @@
     appearance: none;
     -webkit-appearance: none;
     padding-right: 2.5rem;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233E4F5F' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-image: var(--tjc-select-chevron);
     background-repeat: no-repeat;
     background-position: right 0.75rem center;
     background-size: 1.125rem;
@@ -246,7 +298,10 @@
     touch-action: manipulation;
     transition: background-color 120ms ease, color 120ms ease;
   }
-  .segmented > button:hover { background: rgba(255, 255, 255, 0.7); }
+  .segmented > button:hover { background: color-mix(in srgb, var(--tjc-surface) 70%, transparent); }
+  .segmented > button:active { background: var(--tjc-primary); color: #fff; }
+  .segmented > button:focus-visible { box-shadow: var(--tjc-ring); }
+  .segmented > button:disabled { opacity: 0.48; cursor: not-allowed; }
   .segmented > button[aria-pressed="true"] { background: var(--tjc-surface); color: var(--tjc-primary); box-shadow: var(--tjc-shadow-sm); }
   /* Permission level reads at a glance: View is accent, Edit is primary */
   .segmented > button[data-level="view"][aria-pressed="true"] { background: var(--tjc-accent); color: #fff; }
@@ -290,7 +345,7 @@
     position: sticky;
     top: 0;
     z-index: 30;
-    background: rgba(255, 255, 255, 0.96);
+    background: color-mix(in srgb, var(--tjc-surface) 96%, transparent);
     border-bottom: 1px solid var(--tjc-border);
     -webkit-backdrop-filter: blur(8px);
     backdrop-filter: blur(8px);
@@ -314,6 +369,27 @@
   .tjc-build { margin-top: 0.125rem; font-size: 0.6875rem; line-height: 1; color: var(--tjc-muted); }
 
   .tjc-header-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--tjc-space-2) var(--tjc-space-3); min-width: 0; flex: 0 1 auto; }
+
+  /* Appearance: available to every signed-in or signed-out user (not Settings-only). */
+  .tjc-appearance {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--tjc-space-2);
+    min-width: 0;
+    margin: 0;
+    font-size: var(--tjc-text-xs);
+    font-weight: 600;
+    color: var(--tjc-text-2);
+  }
+  .tjc-appearance-label { white-space: nowrap; }
+  .tjc-appearance-select {
+    width: auto;
+    min-width: 7.5rem;
+    max-width: 10rem;
+    min-height: var(--tjc-control-compact);
+    padding-top: 0;
+    padding-bottom: 0;
+  }
 
   /* ---- Identity, role, and connection status ------------------------- */
   .tjc-status {
@@ -977,3 +1053,130 @@ body.cloud-official[data-edit-services="0"] #btnRestoreServiceTypesInline { disp
 body:not(.cloud-official) #btnRestoreServiceTypes,
 body:not(.cloud-official) #btnRestoreServiceTypesInline { display: none !important; }
 .tjc-account-menu.hidden { display: none; }
+
+/* ---- Appearance: Dark color scheme ------------------------------------
+   Tokens redefine under the resolved data-color-scheme. The logo image is
+   never filtered or recoloured. Preference is browser-local only. */
+html[data-color-scheme="dark"] {
+  color-scheme: dark;
+  --tjc-primary: #D7E3EE;
+  --tjc-primary-hover: #F2F6FA;
+  --tjc-accent: #6FA6D2;
+  --tjc-accent-hover: #8BB8DB;
+  --tjc-success: #3FAF78;
+  --tjc-warning: #E0B35A;
+  --tjc-surface-secondary: #243444;
+  --tjc-accent-soft: #1D3348;
+  --tjc-accent-ink: #B7D3EA;
+  --tjc-success-soft: #1C3A2C;
+  --tjc-success-ink: #A7D8BE;
+  --tjc-warning-soft: #3A3018;
+  --tjc-warning-ink: #F0D39A;
+  --tjc-danger: #E07A73;
+  --tjc-danger-soft: #3A2221;
+  --tjc-danger-ink: #F0B4AF;
+  --tjc-bg: #121A22;
+  --tjc-surface: #1A2430;
+  --tjc-border: #334455;
+  --tjc-border-strong: #4A5D70;
+  --tjc-text: #E8EEF4;
+  --tjc-text-2: #C2CDD8;
+  --tjc-muted: #93A4B4;
+  --tjc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), 0 1px 1px rgba(0, 0, 0, 0.2);
+  --tjc-shadow-md: 0 4px 14px rgba(0, 0, 0, 0.45);
+  --tjc-ring: 0 0 0 3px rgba(111, 166, 210, 0.45);
+  --tjc-select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23C2CDD8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+html[data-color-scheme="dark"] .tjc-body,
+html[data-color-scheme="dark"] body {
+  background: var(--tjc-bg);
+  color: var(--tjc-text);
+}
+
+/* Common Tailwind / utility surfaces used across screens and dialogs */
+html[data-color-scheme="dark"] .bg-white,
+html[data-color-scheme="dark"] .bg-slate-50,
+html[data-color-scheme="dark"] .bg-slate-100,
+html[data-color-scheme="dark"] .hover\:bg-slate-50:hover,
+html[data-color-scheme="dark"] .hover\:bg-white:hover {
+  background-color: var(--tjc-surface) !important;
+}
+html[data-color-scheme="dark"] .bg-slate-200,
+html[data-color-scheme="dark"] .bg-slate-300 {
+  background-color: var(--tjc-surface-secondary) !important;
+}
+html[data-color-scheme="dark"] .text-slate-900,
+html[data-color-scheme="dark"] .text-slate-800,
+html[data-color-scheme="dark"] .text-black {
+  color: var(--tjc-text) !important;
+}
+html[data-color-scheme="dark"] .text-slate-700,
+html[data-color-scheme="dark"] .text-slate-600,
+html[data-color-scheme="dark"] .text-slate-500 {
+  color: var(--tjc-text-2) !important;
+}
+html[data-color-scheme="dark"] .text-slate-400,
+html[data-color-scheme="dark"] .text-slate-300 {
+  color: var(--tjc-muted) !important;
+}
+html[data-color-scheme="dark"] .border-slate-200,
+html[data-color-scheme="dark"] .border-slate-300,
+html[data-color-scheme="dark"] .border {
+  border-color: var(--tjc-border) !important;
+}
+html[data-color-scheme="dark"] .border-slate-400 {
+  border-color: var(--tjc-border-strong) !important;
+}
+html[data-color-scheme="dark"] .shadow,
+html[data-color-scheme="dark"] .shadow-lg,
+html[data-color-scheme="dark"] .shadow-md {
+  box-shadow: var(--tjc-shadow-md);
+}
+
+html[data-color-scheme="dark"] #toast {
+  background: var(--tjc-surface) !important;
+  color: var(--tjc-text) !important;
+  border-color: var(--tjc-border) !important;
+}
+html[data-color-scheme="dark"] #modal > div,
+html[data-color-scheme="dark"] #authGate > div,
+html[data-color-scheme="dark"] #helpModal > div {
+  background: var(--tjc-surface) !important;
+  color: var(--tjc-text) !important;
+  border-color: var(--tjc-border) !important;
+}
+html[data-color-scheme="dark"] .tjc-file-status {
+  background: var(--tjc-surface-secondary) !important;
+  color: var(--tjc-text-2) !important;
+  border-color: var(--tjc-border) !important;
+}
+html[data-color-scheme="dark"] table thead th,
+html[data-color-scheme="dark"] .att-cal,
+html[data-color-scheme="dark"] .family-tree-branch {
+  background: var(--tjc-surface) !important;
+  color: var(--tjc-text) !important;
+  border-color: var(--tjc-border) !important;
+}
+html[data-color-scheme="dark"] .att-cal-title,
+html[data-color-scheme="dark"] .family-tree-member-name {
+  color: var(--tjc-text) !important;
+}
+html[data-color-scheme="dark"] .att-cal-nav button {
+  background: var(--tjc-surface) !important;
+  color: var(--tjc-text) !important;
+  border-color: var(--tjc-border-strong) !important;
+}
+html[data-color-scheme="dark"] .family-dir-side,
+html[data-color-scheme="dark"] .family-dir-contact,
+html[data-color-scheme="dark"] .family-tree-member-meta,
+html[data-color-scheme="dark"] .family-tree-branch-label {
+  color: var(--tjc-muted) !important;
+}
+
+/* Logo artwork stays unmodified in every appearance */
+html[data-color-scheme="dark"] .tjc-logo {
+  filter: none !important;
+  opacity: 1 !important;
+  mix-blend-mode: normal !important;
+}

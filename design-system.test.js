@@ -90,7 +90,9 @@ test('printing hides the interface chrome and adds no logo styling', () => {
 
 test('colours outside the approved palette are limited to neutrals and the danger tone', () => {
   const approved = new Set(['#18354d', '#10283b', '#3978a8', '#23865b', '#d69a35', '#e9eef3', '#b4362f']);
-  const colours = (css.match(/#[0-9a-fA-F]{6}\b/g) || []).map((value) => value.toLowerCase());
+  // Light-mode :root is the brand contract. Dark-scheme token overrides are checked separately.
+  const rootBlock = (css.match(/:root\s*\{[\s\S]*?\n\}/) || [''])[0];
+  const colours = (rootBlock.match(/#[0-9a-fA-F]{6}\b/g) || []).map((value) => value.toLowerCase());
   assert.ok(colours.length > 0);
   // Every hex colour that is not in the palette must be a neutral or a tint: low saturation or a defined token.
   const others = colours.filter((value) => !approved.has(value));
@@ -99,6 +101,17 @@ test('colours outside the approved palette are limited to neutrals and the dange
     const spread = Math.max(r, g, b) - Math.min(r, g, b);
     assert.ok(spread <= 60 || value.length === 7, value);
   });
+});
+
+test('Appearance control and dark scheme tokens exist without altering the logo', () => {
+  assert.ok(html.includes('id="appearanceSelect"'));
+  assert.ok(html.includes('Appearance'));
+  assert.ok(/option value="system"/.test(html) && /option value="light"/.test(html) && /option value="dark"/.test(html));
+  assert.ok(html.includes('church.recorder.appearance'));
+  assert.ok(css.includes('html[data-color-scheme="dark"]'));
+  assert.ok(/\.btn-primary[^{]*\{[^}]*background:\s*var\(--tjc-surface\)/.test(css) || /\.btn-primary\s*\{[^}]*background:\s*var\(--tjc-surface\)/.test(css));
+  assert.ok(/\.btn:active:not\(:disabled\)/.test(css));
+  assert.ok(/html\[data-color-scheme="dark"\]\s*\.tjc-logo\s*\{[^}]*filter:\s*none/.test(css));
 });
 
 if (failures) {

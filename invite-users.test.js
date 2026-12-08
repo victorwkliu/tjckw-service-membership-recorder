@@ -52,7 +52,12 @@ test('Gmail compose encodes recipient, subject, body and live URL', () => {
   assert.ok(url.includes('su=' + encodeURIComponent(Invite.INVITE_SUBJECT)));
   assert.ok(url.includes('body=' + encodeURIComponent(Invite.invitationBody())));
   assert.ok(url.includes(encodeURIComponent(Invite.LIVE_APP_URL)));
-  assert.ok(!/localhost|127\.0\.0\.1|emulator|github\.io/i.test(decodeURIComponent(url)));
+  assert.strictEqual(Invite.LIVE_APP_URL, 'https://tjckw-service-membership-recorder.web.app/');
+  const decoded = decodeURIComponent(url);
+  assert.ok(decoded.includes(Invite.INVITE_SUBJECT));
+  assert.ok(decoded.includes(Invite.INVITE_MESSAGE));
+  assert.ok(decoded.includes(Invite.LIVE_APP_URL));
+  assert.ok(!/localhost|127\.0\.0\.1|emulator|github\.io/i.test(decoded));
 });
 
 test('buildMailtoUrl and buildGmailComposeUrl throw on invalid email', () => {
