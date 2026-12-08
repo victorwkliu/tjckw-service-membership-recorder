@@ -16,31 +16,49 @@ Rules: implementation alone is not a pass; preserve earlier verified evidence un
 
 ---
 
-## Progress summary (updated 2026-12-07 ~22:45)
+## Progress summary (updated 2026-12-08 ~10:35)
 
 | Measure | Value |
 |---|---|
-| **Verified stages / 8** | **7 / 8** (stages 1, 2, 3, 4, 5, 6, 7) · Stage 8 still open (import / post-cutover / remaining live physical) |
+| **Verified stages / 8** | **8 / 8** |
 | **Dev criteria verified / total Dev** | **37 / 37** |
-| **Prod criteria verified / total Prod** | **19 / 29** |
+| **Required Prod verified / total required Prod** | **28 / 28** |
 | **Blocked criteria** | **0** |
-| **Current work** | **Stages A + B complete** for Build **2026-12-07.11**. Build **2026-12-07.12** sign-in init gate is **committed + pushed** on `feature/firebase-multi-user` (`acff03f`) but **unpublished** (Pages still .11). **Stage C unauthorized.** |
-| **Blockers** | None for A/B. Do **not** publish .12, merge to `main`, or run official import until separately authorized. |
-| **Next action** | Finish remaining **physical live-site** checks on any device not yet confirmed for Pages; then owner authorize **Stage C** when ready. Do **not** invent a PC+iPad dual pass. |
+| **Current work** | **Release checklist closed** for Build **2026-12-07.11** cutover (A+B+C + physical smoke). |
+| **Blockers** | None for required launch criteria. |
+| **Next action** | Separate follow-ups only: review/publish Build **2026-12-08.11** (invite users + .12 init gate); optional TEST cleanup (needs approval). |
 
-**Open Dev criteria:** **none** (37/37).
+**Open Dev criteria:** **none** (37/37).  
+**Open required Prod criteria:** **none** (28/28).
 
-**Criterion recount:** Dev **37/37**. Prod **19/29** = Stage2 **10/10** + Stage3 **2/2** + Stage4 **0/1** + Stage5 **0/2** + Stage6 **0/3** + Stage8 **7/11** (+ production publication of .11). Unchanged by .12 push (unpublished).
+**Criterion recount (required Prod only):** Dev **37/37**. Required Prod **28/28** = Stage2 **10/10** + Stage3 **2/2** + Stage4 **1/1** + Stage5 **2/2** + Stage6 **3/3** + Stage8 **10/10**.  
+Conditional rollback is **not** in the required denominator. Unused rollback ≠ failed requirement.
 
-**Live URL:** `https://victorwkliu.github.io/tjckw-service-membership-recorder/` · still Build **2026-12-07.11** · project `tjckw-service-membership` · rollback site tag `checkpoint/production-2026-11-11.6` (`1a4193e`) preserved.
+### Gate classes (do not mix)
 
-**Live physical (Pages .11):** Owner confirmed the live site **works on the already-confirmed device**. Do **not** mark both PC and iPad live-site acceptance without separate confirmation — any unconfirmed physical live check stays **open/pending**.
+| Class | Items |
+|---|---|
+| **Required launch gates (still open)** | **None** |
+| **Separate follow-ups (not required checklist gaps)** | Review/publish Build **2026-12-08.11** (Administrator Invite users + retained .12 sign-in init gate); TEST record cleanup only with separate approval |
+| **Conditional (only if rolling back)** | Redeploy fixed-role rules + restore complete dump + site tag `checkpoint/production-2026-11-11.6` — artifacts preserved; **do not count as fail if unused** |
 
-**Branch tip (unpublished):** `feature/firebase-multi-user` @ `acff03f` · Build **2026-12-07.12** (sign-in init gate). Not on `main` / Pages.
+**Live URL:** `https://victorwkliu.github.io/tjckw-service-membership-recorder/` · Build **2026-12-07.11** · project `tjckw-service-membership` · rollback site tag `checkpoint/production-2026-11-11.6` (`1a4193e`) preserved.
+
+**Live physical (Pages .11) — complete 2026-12-08:** PC + iPad admin/sync/conflict/Viewer/pending; **post-import PC + iPad** official records confirmed (iPad: Dec 5 services visible; Members **65** with official records).
+
+**Stage C result (2026-12-08):** Official Dec 7 JSON imported (SHA matched). Totals **65 / 91 / 2169** (+63 memberVoting). TEST preserved. Users / `adminRegistry` / `roleCatalog` unchanged. Repeat dry-run **0** ops. `verifyImport` **ok**. Apply artifact `private-backups/official-import-apply-2026-12-08T13-59-57-853Z/`. Post dump `private-backups/cloud-inventory-2026-12-08_090322/`.
+
+**Preserved TEST (follow-up only — do not delete without approval):** `Test Member A` / `Test Member B`; service `2026-12-03` **TEST – Sabbath Service** (title currently *iPad conflict test*). Effect on reports: +2 members / +1 service vs official-only 63/90; present marks **2089** = 2088 official + 1 TEST.
+
+**Restricted Drive backups:** pre-Stage C `church-cloud-complete-backup-2026-12-07_230013.json`; Admin-stamped post-C `church-recorder-complete-backup-2026-12-08_post-stageC.json` (SHA `C7E66661…`); **in-app** Download complete backup `church-recorder-backup-2026-12-08_091230.json` + validated copy `church-recorder-complete-backup-2026-12-08_091230-in-app-validated.json` (SHA `24D46CB1…781BCC66`, scope **complete**, 65/91/2089; embedded voting objects **65** = 63 official + 2 TEST blank templates; cloud `memberVoting` remains **63**).
+
+**Accounts (Victor admin never changed):** Victor `victorwk.liu@gmail.com` / `apVuLBBlq8bFvXcrcPhzKRgGc3a2` = Administrator (only registry UID). Sole non-admin: `liukochien@gmail.com` — `approved` + three recorder roles.
+
+**Branch tip (unpublished follow-up):** `feature/firebase-multi-user` · next candidate Build **2026-12-08.11** (Invite users + sign-in init gate from .12). Live Pages remain **2026-12-07.11** until publish is authorized.
 
 **Main vs isolated stacks:** Local emulator stack separate from Pages. Isolated cutover uses `firebase.cutover.json` (`:8090` / `:4610`) only.
 
-Local test links: PC `http://localhost:4173/?emulator=1` · iPad `http://192.168.2.247:4173/?emulator=1` · Branch `feature/firebase-multi-user`
+Local test links (emulator only — **not** for this Prod acceptance pass): PC `http://localhost:4173/?emulator=1` · iPad `http://192.168.2.247:4173/?emulator=1`
 
 ---
 
@@ -545,7 +563,7 @@ Stage complete. Rules/indexes published in Stage A; catalog bootstrap / access c
 
 ### Remaining / next
 
-Stage Prod-complete for dry-run/reconcile. **Official import apply** remains Stage 8 / Stage C (separate authorization).
+Stage Prod-complete for dry-run/reconcile. Official import later applied under Stage 8 / Stage C (2026-12-08).
 
 ---
 
@@ -553,7 +571,7 @@ Stage Prod-complete for dry-run/reconcile. **Official import apply** remains Sta
 
 **Status:** Verified complete  
 
-**Dev criteria:** 5 / 5 verified · **Prod criteria:** 0 / 1 · **Blocked:** 0
+**Dev criteria:** 5 / 5 verified · **Prod criteria:** 1 / 1 · **Blocked:** 0
 
 ### Dev acceptance criteria
 
@@ -565,7 +583,7 @@ Stage Prod-complete for dry-run/reconcile. **Official import apply** remains Sta
 
 ### Prod requirements
 
-- [ ] Same live-update behaviour confirmed against the church cloud project (not emulator)
+- [x] Same live-update behaviour confirmed against the church cloud project (not emulator) — physical live .11: service **topic** saved on one device appeared on the other **without refresh**
 
 ### Evidence
 
@@ -575,10 +593,11 @@ Stage Prod-complete for dry-run/reconcile. **Official import apply** remains Sta
 | Dec 12 excluded from basis; last = Dec 5 AM | Simulated browser | 2026-12-07 | 2026-12-07.11 |
 | Noah mark → live second tab → revert | Simulated browser | 2026-12-07 | 2026-12-07.11 |
 | Live Save Attendance on real PC/iPad | Physical PC/iPad | 2026-12-07 | pre-.11; still valid per retest policy |
+| Live service topic sync PC↔iPad (cloud) | Physical PC/iPad | 2026-12-08 | Pages Build .11; TEST service |
 
 ### Remaining / next
 
-Optional Prod cloud confirmation later. No .11 physical retest of attendance sync required.
+Stage 4 Prod complete for live .11.
 
 ---
 
@@ -586,7 +605,7 @@ Optional Prod cloud confirmation later. No .11 physical retest of attendance syn
 
 **Status:** Verified complete  
 
-**Dev criteria:** 4 / 4 verified · **Prod criteria:** 0 / 2 · **Blocked:** 0
+**Dev criteria:** 4 / 4 verified · **Prod criteria:** 2 / 2 · **Blocked:** 0
 
 ### Dev acceptance criteria
 
@@ -597,8 +616,8 @@ Optional Prod cloud confirmation later. No .11 physical retest of attendance syn
 
 ### Prod requirements
 
-- [ ] Viewer / pending behaviour confirmed on a physical device against the target environment
-- [ ] Two-device conflict scenario signed off on physical devices (beyond attendance live sync)
+- [x] Viewer / pending behaviour confirmed on a physical device against the target environment — live .11 iPad: full Viewer + pending (approval-required, records inaccessible, Sign out)
+- [x] Two-device conflict scenario signed off on physical devices (beyond attendance live sync) — live .11 same-field conflict dialog; **Keep the saved value** → both devices match without refresh (TEST service)
 
 ### Evidence
 
@@ -607,10 +626,14 @@ Optional Prod cloud confirmation later. No .11 physical retest of attendance syn
 | Client role / pending / disabled tests | Automated | 2026-12-07 | firebase-client.test.js |
 | 86 rules checks | Automated | 2026-12-07 | test:rules |
 | Victor admin + pending tester in emulator | Ops | 2026-12-07 | demo-tjckw-recorder |
+| Same-field conflict + Keep saved value | Physical PC/iPad | 2026-12-08 | Pages Build .11; TEST service topic |
+| Viewer full (incl. attendance mark/save unavailable) | Physical iPad | 2026-12-08 | Screenshots; then restored to recorders |
+| Pending: approval-required, records inaccessible, Sign out | Physical iPad | 2026-12-08 | Screenshots; then restored |
+| Restore after pending | Ops | 2026-12-08 | `private-backups/pending-restore-2026-12-08T13-57-32-219Z/` |
 
 ### Remaining / next
 
-Prod physical permission matrix optional for cutover; does not reopen Dev.
+Stage5 Prod **2/2** complete. `liukochien@gmail.com` restored and verified.
 
 ---
 
@@ -618,7 +641,7 @@ Prod physical permission matrix optional for cutover; does not reopen Dev.
 
 **Status:** Verified complete  
 
-**Dev criteria:** 4 / 4 verified · **Prod criteria:** 0 / 3 · **Blocked:** 0
+**Dev criteria:** 4 / 4 verified · **Prod criteria:** 3 / 3 · **Blocked:** 0
 
 ### Dev acceptance criteria
 
@@ -629,22 +652,26 @@ Prod physical permission matrix optional for cutover; does not reopen Dev.
 
 ### Prod requirements
 
-- [ ] Backup JSON file stored in church restricted Drive folder
-- [ ] Restore-from-backup rehearsal signed off
-- [ ] Sync behaviour confirmed on church cloud project
+- [x] Backup JSON file stored in church restricted Drive folder — `church-cloud-complete-backup-2026-12-07_230013.json` verified in `Service Record\Service&Membership Record`
+- [x] Restore-from-backup rehearsal signed off — **satisfied by** Admin complete-dump → isolated emulator restore (`RESTORE_VERIFY_OK`, ids + field types). In-app Import against live cloud was **not** repeated (destructive / Stage C–adjacent); no other untested recovery path required for this criterion.
+- [x] Sync behaviour confirmed on church cloud project — live .11 PC↔iPad: admin Connected; service topic without refresh; conflict Keep-saved both match without refresh
 
 ### Evidence
 
 | Check | Kind | Date | Ref |
 |---|---|---|---|
-| Matching lists; live Save | Physical PC/iPad | 2026-12-07 | carried forward |
+| Matching lists; live Save | Physical PC/iPad | 2026-12-07 | carried forward (emulator era) |
 | Dropdown parity / live mark | Simulated browser | 2026-12-07 | .9–.11 |
 | Export; restart `--import`; re-export 14:59 | Ops | 2026-12-07 | emulator-data |
 | `ChurchCloud.stampExport` complete backup, 13/13 | Simulated browser | 2026-12-07 | 2026-12-07.11 Victor admin |
+| Cloud dump restore verify | Ops | 2026-12-07 | `restore-verify-…` `RESTORE_VERIFY_OK` |
+| Restricted Drive complete backup | Ops | 2026-12-07 ~23:00 | Drive file SHA-256 `D3972221…292DE79`; counts 2/1/3 |
+| TEST records pre-check backup | Ops | 2026-12-07 ~23:00 | `private-backups/test-records-backup-2026-12-07_230013/` |
+| Live .11 cloud sync + conflict Keep saved | Physical PC/iPad | 2026-12-08 | Pages; TEST service |
 
 ### Remaining / next
 
-Prod: file a real backup JSON into church Drive when cutover approaches. Dev complete.
+Stage 6 Prod complete. Dev complete.
 
 ---
 
@@ -681,9 +708,10 @@ Stage Dev-complete. No further physical Dev criteria.
 
 ## Stage 8 — Official migration and production publication
 
-**Status:** In progress · **Stages A+B complete** · Stage C **not authorized**  
+**Status:** Verified complete · **Stages A+B+C + post-cutover smoke done**  
 
-**Dev criteria:** 3 / 3 verified · **Prod criteria:** 7 / 11 · **Blocked:** 0
+**Dev criteria:** 3 / 3 verified · **Required Prod criteria:** 10 / 10 · **Blocked:** 0  
+**(Conditional rollback listed separately — not in required Prod denominator.)**
 
 ### Dev acceptance criteria
 
@@ -691,19 +719,22 @@ Stage Dev-complete. No further physical Dev criteria.
 - [x] Private cloud dump restore-verified in isolated emulator (ids + field types): `RESTORE_VERIFY_OK`
 - [x] Catalog bootstrap + second-user access rehearsal on restored cloud dump: `CATALOG_BOOTSTRAP_OK`
 
-### Prod requirements
+### Prod requirements (required)
 
-- [x] Complete restorable cloud Firestore dump in `private-backups/` with completeness verification (**not** a restricted export) — `cloud-inventory-2026-12-07_210445/` + fresh pre-A `cloud-inventory-2026-12-07_221034/` (`completeDump: true`)
+- [x] Complete restorable cloud Firestore dump in `private-backups/` with completeness verification (**not** a restricted export) — includes pre-C `cloud-inventory-2026-12-08_085856/` + post-C `cloud-inventory-2026-12-08_090322/`
 - [x] Security migration dry run clean on live project (Admin SDK; no writes; no temporary open rules) — `adminRegistry=1`; catalog missing (app seed); votingCopy=0
 - [x] Official backup path confirmed by owner: `church-recorder-backup-2026-12-07.json` + SHA-256 recorded
 - [x] Official vs cloud import dry-run regenerated (no overlap; cloud-only preserved; settings patch flagged)
-- [ ] Official import applied (separate authorization; not part of rules cutover) — **Stage C**
-- [ ] Ordered cutover executed only with explicit authorization: backup → config/data prep → **rules** → catalog/registry → **app** → **import** — **A+B done; Stage C import still open**
+- [x] Official import applied — Stage C 2026-12-08; SHA `74D3FBB8…`; +63 members / +90 services / +63 memberVoting / +2166 attendance / settings patch; TEST preserved; users/registry/catalog unchanged; no `--clear-legacy`
+- [x] Ordered cutover executed only with explicit authorization: backup → config/data prep → **rules** → catalog/registry → **app** → **import** — **A+B+C import done**
 - [x] After rules: `roleCatalog/app.index` initialized; `adminRegistry/app.uids` lists **cloud** UID(s); no emulator UID — Victor `apVuLBBlq8bFvXcrcPhzKRgGc3a2`; seed audit `roles_r1` / `roles.seed`
-- [ ] Official import / count sign-off (when authorized) — **Stage C**
+- [x] Official import / count sign-off — totals **65 / 91 / 2169**; `verifyImport` ok; refs clean; repeat dry-run **0** ops
 - [x] Production publication from agreed commit (Build 2026-12-07.11) — pin `d331de5…` merged to `main` + public web config; live Pages verified **Simulated browser**; owner later confirmed live .11 **works on the already-confirmed device** (not a dual PC+iPad claim)
-- [ ] Rollback path: redeploy `private-backups/published-rules-CURRENT-fixed-role.rules` + restore complete dump; site `checkpoint/production-2026-11-11.6` as needed — **files/tag preserved**; exercise only if rolling back
-- [ ] Post-cutover smoke: admin, one non-admin role, pending denied, voting, complete backup; only then consider `--clear-legacy` — Stage A rules-unit-testing matrix labeled separately; live .11 basic function confirmed on **one** device only; **full smoke + any unconfirmed physical live device remain open**. Build **.12** unpublished.
+- [x] Post-cutover smoke: admin / Viewer / pending physical-passed; PC + **iPad** post-import official display passed (iPad: Dec 5 services; Members **65** with official records); in-app **Download complete backup JSON** validated; Admin-stamped complete backup filed. Do not `--clear-legacy`. **.12** publish and TEST cleanup are **separate follow-ups**, not open required criteria.
+
+### Conditional (not a required launch fail if unused)
+
+- [ ] Rollback path: redeploy `private-backups/published-rules-CURRENT-fixed-role.rules` + restore complete dump; site `checkpoint/production-2026-11-11.6` as needed — **files/tag preserved**; exercise **only if** rolling back.
 
 ### Evidence
 
@@ -720,12 +751,20 @@ Stage Dev-complete. No further physical Dev criteria.
 | Stage A rules+registry+catalog | Ops / Physical PC | 2026-12-07 | Published pins; Victor seed; rules-unit matrix |
 | Stage B Pages publish (.11) | Ops / Simulated browser | 2026-12-07 | `d331de5` on `main`; live .11 |
 | Live .11 on confirmed device | Physical (one device) | 2026-12-07 | Owner confirmed works; **not** dual PC+iPad |
-| Build .12 unpublished | git | 2026-12-07 | `acff03f` on `origin/feature/firebase-multi-user` only |
-| Official import (Stage C) | — | — | **Not authorized** |
+| Live .11 admin + sync + conflict Keep saved | Physical PC/iPad | 2026-12-08 | Both devices; TEST service |
+| Live .11 Viewer + pending physical | Physical iPad | 2026-12-08 | Full Viewer + pending; account restored |
+| Stage C official import apply | Ops | 2026-12-08 | `official-import-apply-2026-12-08T13-59-57-853Z`; 65/91/2169 |
+| Repeat dry-run 0 + verifyImport | Ops | 2026-12-08 | `official-import-dry-run-2026-12-08T14-04-16-690Z`; post-verify |
+| Post-C Admin-stamped complete backup (Drive) | Ops | 2026-12-08 | `church-recorder-complete-backup-2026-12-08_post-stageC.json` |
+| In-app Download complete backup JSON | Physical PC | 2026-12-08 | `church-recorder-backup-2026-12-08_091230.json` → validated copy; scope complete; 65/91/2089; voting note 63+2 TEST |
+| Official records on PC UI | Physical PC | 2026-12-08 | **Passed** |
+| Official records on iPad UI | Physical iPad | 2026-12-08 ~10:12 | Dec 5 services visible; Members 65 with official records |
+| Build .12 unpublished | git / follow-up | 2026-12-07 | `acff03f` — separate follow-up, not a checklist gap |
+| Restricted Drive complete backup | Ops | 2026-12-07 ~23:00 | `church-cloud-complete-backup-2026-12-07_230013.json` |
 
 ### Remaining / next
 
-**Stages A+B done for published .11.** Finish remaining physical live-site checks only where evidence is still missing (do not invent PC+iPad dual pass). Authorize **Stage C** (official import) separately. Prefer retaining legacy fields. **Never** temporarily open database access. Do **not** publish Build **2026-12-07.12** until authorized.
+**Stage 8 / required checklist closed.** Separate follow-ups only: review/publish Build **2026-12-08.11** if desired; TEST cleanup only with separate approval. Prefer retaining legacy fields. **Never** temporarily open database access. Rollback remains conditional (unused ≠ fail).
 
 ---
 
@@ -736,12 +775,14 @@ Stage Dev-complete. No further physical Dev criteria.
 | 1 Development branch | Verified complete | 7 / 7 | 0 / 0 | 0 |
 | 2 Firebase configuration | Verified complete | 3 / 3 | 10 / 10 | 0 |
 | 3 JSON → collections | Verified complete | 4 / 4 | 2 / 2 | 0 |
-| 4 Individual-record updates | Verified complete | 5 / 5 | 0 / 1 | 0 |
-| 5 Permissions & conflicts | Verified complete | 4 / 4 | 0 / 2 | 0 |
-| 6 Sync, backup, recovery | Verified complete | 4 / 4 | 0 / 3 | 0 |
+| 4 Individual-record updates | Verified complete | 5 / 5 | 1 / 1 | 0 |
+| 5 Permissions & conflicts | Verified complete | 4 / 4 | 2 / 2 | 0 |
+| 6 Sync, backup, recovery | Verified complete | 4 / 4 | 3 / 3 | 0 |
 | 7 PC/iPad acceptance | Verified complete | 7 / 7 | 0 / 0 | 0 |
-| 8 Official migration / publish | In progress (A+B complete; C open) | 3 / 3 | 7 / 11 | 0 |
-| **Overall** | — | **37 / 37** | **19 / 29** | **0** |
+| 8 Official migration / publish | Verified complete | 3 / 3 | 10 / 10 | 0 |
+| **Overall (required Prod)** | — | **37 / 37** | **28 / 28** | **0** |
+
+Conditional Stage 8 rollback is tracked separately and is **not** included in the 28 required Prod total.
 
 ---
 
@@ -762,3 +803,14 @@ Stage Dev-complete. No further physical Dev criteria.
 - **2026-12-07 ~22:30 — Stage A complete.** Physical PC screenshots confirmed `?cloud=1`, Build **2026-12-07.11**, Victor Administrator, Cloud `tjckw-service-membership` Toronto. Cloud verify: `roleCatalog/app` revision 1, **14** index keys, updatedBy Victor cloud UID; audit `roles_r1` action **`roles.seed`** actor `apVuLBBlq8bFvXcrcPhzKRgGc3a2` at `2026-12-08T03:24:35.425Z`; registry Victor-only. **Access matrix evidence label:** rules-unit-testing against published `firestore.rules` using a **live cloud snapshot** (not live Google client sessions on deployed cloud), plus live unsigned REST **403**. Report `private-backups/stage-a-client-rules-2026-12-08T03-28-59-873Z/`. Counts unchanged 2/1/3. Stopped before Stage B/C at that time.
 - **2026-12-07 ~22:40 — Stage B complete.** Rollback tag `checkpoint/production-2026-11-11.6` → `1a4193e` preserved. Merged pin `d331de5…` into `main` (`341a1bc`); added public `firebase-config.js` for Pages (`772f252`/`1dfa6f0`); pushed `origin/main`. Live URL serves Build **2026-12-07.11**, `projectId=tjckw-service-membership`, no private_key; private-backups/emulator-data/backups **404**. **Simulated browser:** build+config+Google chooser OK; admin popup completion **blocked** in agent (`auth/popup-blocked`) — physical live sign-in still required at that time. Feature-branch unrelated work restored (checklist/scripts). **Stage C not authorized.** Prod **19/29**.
 - **2026-12-07 ~22:45 — .12 pushed unpublished; live .11 confirmed on one device.** Feature branch commit `acff03f` (**Build 2026-12-07.12** sign-in init gate) pushed to `origin/feature/firebase-multi-user` (remote SHA `acff03fbd9802c0ac1dc37deb187c488e5243018`). **Not** merged to `main`, **not** published to Pages (live remains **2026-12-07.11**), **Stage C not authorized**. Owner confirmed live Pages **.11 works on the already-confirmed device**; do **not** mark both PC and iPad live-site acceptance without separate confirmation — unconfirmed physical live checks stay open. Prod counts unchanged **19/29**; Dev **37/37**.
+- **2026-12-07 ~23:00 — Prod acceptance prep (live .11; no .12 publish; no Stage C).** Fresh cloud dump `private-backups/cloud-inventory-2026-12-07_230013/` (2/1/3 TEST; catalog+registry present). TEST-only backup `private-backups/test-records-backup-2026-12-07_230013/`. Restricted Drive complete backup filed and verified: `church-cloud-complete-backup-2026-12-07_230013.json` (SHA-256 `D3972221…292DE79`). Stage 6 restore criterion **passed** via existing dump→emulator `RESTORE_VERIFY_OK` (in-app live Import not repeated). Required Prod recount **21/28** (Stage6 **2/3**; Stage8 required **7/10**; rollback conditional / excluded from denom). Second cloud user `liukochien@gmail.com` is approved recorder (not Viewer/pending) — **ask before role changes**. Next: physical check 1 admin sign-in both devices on live URL.
+- **2026-12-08 ~08:35 — Live .11 physical passes recorded.** PC+iPad Administrator sign-in; service topic live update without refresh; same-field conflict dialog; **Keep the saved value** both devices match without refresh. Stage4 Prod **1/1**; Stage5 conflict **done** (Viewer/pending still open); Stage6 sync **3/3**. Required Prod **24/28**. Sole non-admin candidate for restricted checks: `liukochien@gmail.com` (approved recorders). Victor admin + registry untouched. Temporary Viewer change **proposed, not applied**. .12 unpublished; Stage C unauthorized.
+- **2026-12-08 ~08:33 — Temporary Viewer applied (owner-approved).** Preserved `liukochien@gmail.com` profile under `private-backups/viewer-temp-2026-12-08T13-33-37-306Z/` (`status:approved`, roles serviceRecorder+attendanceRecorder+serviceAttendanceRecorder). Set roles to `["viewer"]` only; status stayed approved. Victor administrator + `adminRegistry` unchanged (Victor-only UID). Pending change **not** applied. Restore after physical Viewer check (pass or fail). .12 unpublished; Stage C unauthorized.
+- **2026-12-08 ~08:40 — Viewer partial + restore verified.** iPad screenshots: Viewer role, TEST members/service visible, no member/service editing controls. **Attendance restriction not confirmed** — criterion left open. Restored `liukochien@gmail.com` to `status:approved` + exact roles `serviceRecorder`/`attendanceRecorder`/`serviceAttendanceRecorder` (verify `private-backups/viewer-restore-2026-12-08T13-40-42-839Z/`). Victor administrator + `adminRegistry` Victor-only unchanged. Pending-account testing **unauthorized**. Required Prod still **24/28**. .12 unpublished; Stage C unauthorized.
+- **2026-12-08 ~08:55 — Full Viewer pass; pending applied.** Owner confirmed Viewer attendance mark/save unavailable on iPad — **full Viewer check passed**. Account was **already restored** (not still Viewer) when pending requested; reported then applied temporary pending. Preserved recorder profile `private-backups/pending-temp-2026-12-08T13-53-49-535Z/`. Set `liukochien@gmail.com` → `status:pending`, `roles:[]`. Victor + `adminRegistry` unchanged. Awaiting physical pending result then restore. Required Prod still **24/28** (Stage5 pending open). .12 unpublished; Stage C unauthorized.
+- **2026-12-08 ~08:57 — Pending pass + restore verified.** iPad: approval-required message, church records inaccessible, Sign out works. Restored `liukochien@gmail.com` → `approved` + exact `serviceRecorder`/`attendanceRecorder`/`serviceAttendanceRecorder` (`private-backups/pending-restore-2026-12-08T13-57-32-219Z/`). Victor + `adminRegistry` unchanged. Stage5 Prod **2/2**. Required Prod **25/28**. Remaining required = Stage8 **3** open (Stage C import/cutover/sign-off + post-cutover smoke gaps). .12 unpublished; Stage C unauthorized.
+- **2026-12-08 ~09:05 — Stage C official import applied.** Pre-write: source SHA matched `74D3FBB8…`; fresh dump `cloud-inventory-2026-12-08_085856/` (2/1/3); dry-run **2383** ops identical to reviewed plan. Apply `scripts/official-import-apply.js` → members **65**, services **91**, attendance **2169**, memberVoting **63**; TEST ids preserved; users/registry/catalog unchanged; no legacy clear; source file untouched. Post dump `cloud-inventory-2026-12-08_090322/`. Fixed dry-run state assembly for memberVoting; repeat dry-run **0**. `verifyImport` ok; attendance refs clean (2088 official present + 1 TEST). Admin complete backup stamped (`scope:complete`) → Drive `church-recorder-complete-backup-2026-12-08_post-stageC.json` (SHA `C7E66661…`). TEST effect: +2 members/+1 service in denominators; service title currently *iPad conflict test*. Required Prod **27/28**. Remaining: physical PC/iPad official-record confirmation. .12 unpublished.
+- **2026-12-08 ~09:15 — PC post-import + in-app complete download.** Owner: PC official display **passed**; used **Download complete backup JSON**. Located sole new candidate `H:\My Drive\Service Record\Service&Membership Record\church-recorder-backup-2026-12-08_091230.json` (SHA `24D46CB1…81BCC66`). Validated: `meta.export.scope=complete`, members **65**, services **91**, present marks **2089**. Voting nuance: file embeds corporateVoting on **65** members = **63** official + **2** TEST blank templates (cloud `memberVoting` still **63**). Validated copy saved without overwrite: `church-recorder-complete-backup-2026-12-08_091230-in-app-validated.json`. **iPad post-import still open.** .12 unpublished.
+- **2026-12-08 ~10:12 — Checklist closed.** iPad post-import **passed**: official Dec 5 services visible; Members shows **65** with official records. Stage8 Prod **10/10**; required Prod **28/28**; verified stages **8/8**. Required launch gates **none**. Separate follow-ups retained: unpublished Build **.12** (`acff03f`); TEST cleanup only with approval. Rollback conditional / unused.
+- **2026-12-08 ~10:24 — Post-launch enhancement (not a reopen):** Administrator-only Settings **Invite users** (mailto + copy invitation + copy live link); Build candidate **2026-12-08.11** includes .12 sign-in init gate. Launch checklist remains closed. TEST records not deleted.
+- **2026-12-08 ~10:35 — Candidate Build 2026-12-08.11 prepared on branch (unpublished):** Invite users Settings panel + retained .12 Firebase init gate; `npm test` green including `invite-users.test.js`. Feature branch push only — **do not publish** Pages until reviewed. Launch checklist still closed **8/8 · 28/28**. TEST records retained.

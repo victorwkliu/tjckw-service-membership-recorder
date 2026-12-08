@@ -408,6 +408,13 @@ function installClient(options) {
         authCallbacks.push(callback);
         callback(signedIn);
       },
+      // Presence is required by the Build .12 init gate before sign-in is offered.
+      async signInWithPopup() {
+        return { user: signedIn };
+      },
+      async signInWithEmailAndPassword() {
+        return { user: signedIn };
+      },
       async signOut() {
         signedIn = null;
         options.currentUser = null;
@@ -607,14 +614,19 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-07.11'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-07.11'"));
+  assert.ok(html.includes('Build 2026-12-08.11'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-08.11'"));
+  assert.ok(html.includes('id="cloudInviteUsersPanel"'));
+  assert.ok(html.includes('id="btnInviteSend"') && html.includes('id="btnInviteCopyMessage"') && html.includes('id="btnInviteCopyLink"'));
+  assert.ok(html.includes('Sharing the live app link does') && html.includes('not</strong> grant access'));
+  assert.ok(html.includes('src="invite-users.js"'));
   assert.ok(html.includes('id="helpDatabaseBody"') && html.includes('id="helpDriveBody"'), 'database and Drive help are both kept');
   assert.ok(html.includes('records save to the shared database') || html.includes('live membership records save to the shared database'));
   assert.ok(html.includes('JSON exports are backups') || html.includes('JSON export is a separate backup'));
   assert.ok(html.includes('Import from Drive') && html.includes('Save to Drive'), 'standalone V1 Drive help remains');
   assert.ok(html.includes('id="emulatorSignIn"'));
   const clientSource = fs.readFileSync(path.join(__dirname, 'firebase-client.js'), 'utf8');
+  assert.ok(clientSource.includes("hideControl('cloudInviteUsersPanel'"), 'Invite users stays administrator-only');
   assert.ok(clientSource.includes('signInWithEmailAndPassword'));
   assert.ok(!clientSource.includes('signInWithRedirect'));
   // Shared design-system rules (v2-design.css) replace the per-panel styling.

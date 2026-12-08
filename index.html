@@ -8,7 +8,7 @@
   <meta http-equiv="Expires" content="0" />
   <title>Church Service & Membership Recorder</title>
   <!-- V2 design tokens and shared components. Loaded first so its cascade layers rank below Tailwind utilities. -->
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-07.12" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.11" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -430,7 +430,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo" width="48" height="48" />
         <div class="tjc-brand-text">
           <h1 class="tjc-app-name">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-07.12</div>
+          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-08.11</div>
         </div>
       </div>
       <div class="tjc-header-tools">
@@ -891,6 +891,22 @@
                 </div>
               </section>
               <div id="rolesPermissionsPanel" class="hidden tjc-card md:col-span-2"></div>
+
+              <div id="cloudInviteUsersPanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
+                <h3 class="font-semibold">Invite users</h3>
+                <p class="mt-1 text-sm text-slate-500">Administrators can prepare an invitation email. Sharing the live app link does <strong>not</strong> grant access. The person must sign in with Google, then stay pending until you approve them and assign permissions in Authorized users. This screen does not create accounts, approve users, assign roles, or send messages by itself.</p>
+                <div class="set-block set-block-first">
+                  <label class="block text-sm text-slate-600" for="inviteUserEmail">Email address</label>
+                  <input id="inviteUserEmail" class="input mt-1" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" aria-describedby="inviteUserEmailHelp" />
+                  <p id="inviteUserEmailHelp" class="set-help mt-2 mb-0">Enter the person’s email, then use Send invitation to open your email app with the message filled in. You send it from your own email app.</p>
+                  <p id="inviteUserStatus" class="mt-2 text-sm text-slate-600" role="status" aria-live="polite"></p>
+                  <div class="set-actions mt-3">
+                    <button type="button" id="btnInviteSend" class="btn btn-primary">Send invitation</button>
+                    <button type="button" id="btnInviteCopyMessage" class="btn btn-secondary">Copy invitation</button>
+                    <button type="button" id="btnInviteCopyLink" class="btn btn-secondary">Copy live app link</button>
+                  </div>
+                </div>
+              </div>
 
               <div id="cloudUsersPanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
                 <h3 class="font-semibold">Authorized users</h3>
@@ -1560,6 +1576,7 @@
   <script src="voter-eligibility.js"></script>
   <script src="member-address-import.js"></script>
   <script src="church-model.js"></script>
+  <script src="invite-users.js"></script>
   <script src="firebase-config.js"></script>
   <script src="firebase-client.js"></script>
   <script>
@@ -2069,7 +2086,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-07.12';
+    const APP_BUILD = '2026-12-08.11';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -7874,15 +7891,85 @@
 
     async function copyText(text){
       try{
-        await navigator.clipboard.writeText(text);
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+        throw new Error('clipboard unavailable');
       }catch(e){
-        const ta = document.createElement('textarea');
-        ta.value = text;
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        ta.remove();
+        try{
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.setAttribute('readonly', '');
+          ta.style.position = 'fixed';
+          ta.style.left = '-9999px';
+          document.body.appendChild(ta);
+          ta.select();
+          const ok = document.execCommand('copy');
+          ta.remove();
+          if (!ok) throw new Error('copy command failed');
+          return true;
+        }catch(err){
+          return false;
+        }
       }
+    }
+
+    function setInviteStatus(message, tone){
+      const el = document.getElementById('inviteUserStatus');
+      if (!el) return;
+      el.textContent = message || '';
+      el.dataset.tone = tone || 'neutral';
+    }
+
+    function bindInviteUsersPanel(){
+      const Invite = window.InviteUsers;
+      if (!Invite) return;
+      const emailInput = document.getElementById('inviteUserEmail');
+      const sendBtn = document.getElementById('btnInviteSend');
+      const copyMsgBtn = document.getElementById('btnInviteCopyMessage');
+      const copyLinkBtn = document.getElementById('btnInviteCopyLink');
+      if (!emailInput || !sendBtn || !copyMsgBtn || !copyLinkBtn) return;
+
+      sendBtn.addEventListener('click', () => {
+        const email = Invite.normalizeInviteEmail(emailInput.value);
+        if (!Invite.isValidInviteEmail(email)) {
+          setInviteStatus('Enter a valid email address that includes @ and a domain.', 'danger');
+          emailInput.focus();
+          return;
+        }
+        let mailto;
+        try {
+          mailto = Invite.buildMailtoUrl(email);
+        } catch (err) {
+          setInviteStatus((err && err.message) || 'Could not prepare the invitation email.', 'danger');
+          return;
+        }
+        setInviteStatus('Opening your email app. Review the message, then send it yourself. Sharing the link does not grant access.', 'success');
+        window.location.href = mailto;
+      });
+
+      copyMsgBtn.addEventListener('click', async () => {
+        const ok = await copyText(Invite.invitationClipboardText());
+        if (ok) {
+          setInviteStatus('Invitation copied. It does not include church records, and the link alone does not grant access.', 'success');
+          toast('Invitation copied');
+        } else {
+          setInviteStatus('Could not copy the invitation. Select and copy it manually, or use Send invitation.', 'danger');
+          toast('Copy failed');
+        }
+      });
+
+      copyLinkBtn.addEventListener('click', async () => {
+        const ok = await copyText(Invite.LIVE_APP_URL);
+        if (ok) {
+          setInviteStatus('Live app link copied. Sharing this link does not grant access.', 'success');
+          toast('Live app link copied');
+        } else {
+          setInviteStatus('Could not copy the live app link. Copy it from App Information instead.', 'danger');
+          toast('Copy failed');
+        }
+      });
     }
 
     // --- Save-to-Drive / Open-from-Drive / Reset / Print ---
@@ -9313,6 +9400,7 @@
       storageSelfTest();
       resetServiceForm();
       setDefaultServiceMonth();
+      bindInviteUsersPanel();
       if(window.ChurchCloud){
         ChurchCloud.boot({
           getState: () => state,

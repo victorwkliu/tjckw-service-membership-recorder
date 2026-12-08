@@ -2023,6 +2023,7 @@
       setLabel('btnIpadExportJson', access.completeBackup ? 'Export JSON' : 'Export restricted JSON (not a backup)');
     }
     hideControl('cloudImportPanel', !access.showSettings);
+    hideControl('cloudInviteUsersPanel', !access.showSettings);
     hideControl('cloudUsersPanel', !access.showSettings);
     const settingsTab = document.getElementById('tabSettings');
     if (!roleGuardSwitching && settingsTab && !access.showSettings && typeof settingsTab.getAttribute === 'function' && settingsTab.getAttribute('aria-selected') === 'true') {

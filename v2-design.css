@@ -888,6 +888,13 @@
   .set-kv dt { font-weight: 600; color: var(--tjc-text-2); }
   .set-kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--tjc-text); }
   .set-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tjc-space-2); min-width: 0; }
+  #cloudInviteUsersPanel .input { width: 100%; max-width: 100%; }
+  #cloudInviteUsersPanel .set-actions > .btn { flex: 1 1 10rem; }
+  #inviteUserStatus[data-tone="success"] { color: var(--tjc-success-ink); }
+  #inviteUserStatus[data-tone="danger"] { color: var(--tjc-warning-ink); }
+  @media (min-width: 900px) {
+    #cloudInviteUsersPanel .set-actions > .btn { flex: 0 1 auto; }
+  }
   .set-steps { margin: 0; padding-left: 1.5rem; list-style: decimal; display: grid; gap: 0.25rem; font-size: var(--tjc-text-sm); color: var(--tjc-text-2); }
   .set-steps > li { display: list-item; }
   .set-add { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tjc-space-2); min-width: 0; }
