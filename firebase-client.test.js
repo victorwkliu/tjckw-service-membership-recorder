@@ -539,7 +539,7 @@ async function main() {
         driveFolderLabel: 'Google Drive → My Drive → Service&Membership Record',
         driveFolderUrl: '',
         expectedOfficialFilename: 'church-recorder-data.json',
-        liveAppUrl: 'https://victorwkliu.github.io/tjckw-service-membership-recorder/',
+        liveAppUrl: 'https://tjckw-service-membership-recorder.web.app/',
         appSourceFolderLabel: '',
         appSourceFolderUrl: '',
         sourceRepoUrl: 'https://github.com/victorwkliu/tjckw-service-membership-recorder',
@@ -614,12 +614,14 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-08.11'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-08.11'"));
+  assert.ok(html.includes('Build 2026-12-08.12'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-08.12'"));
   assert.ok(html.includes('id="cloudInviteUsersPanel"'));
-  assert.ok(html.includes('id="btnInviteSend"') && html.includes('id="btnInviteCopyMessage"') && html.includes('id="btnInviteCopyLink"'));
+  assert.ok(html.includes('id="btnInviteGmail"') && html.includes('id="btnInviteMailto"') && html.includes('id="btnInviteCopyMessage"') && html.includes('id="btnInviteCopyLink"'));
   assert.ok(html.includes('Sharing the live app link does') && html.includes('not</strong> grant access'));
-  assert.ok(html.includes('src="invite-users.js"'));
+  assert.ok(html.includes('src="app-config.js"') && html.includes('src="invite-users.js"'));
+  assert.ok(html.includes('https://tjckw-service-membership-recorder.web.app/'));
+  assert.ok(fs.readFileSync(path.join(__dirname, 'app-config.js'), 'utf8').includes("CANONICAL_LIVE_APP_URL: 'https://tjckw-service-membership-recorder.web.app/'"));
   assert.ok(html.includes('id="helpDatabaseBody"') && html.includes('id="helpDriveBody"'), 'database and Drive help are both kept');
   assert.ok(html.includes('records save to the shared database') || html.includes('live membership records save to the shared database'));
   assert.ok(html.includes('JSON exports are backups') || html.includes('JSON export is a separate backup'));

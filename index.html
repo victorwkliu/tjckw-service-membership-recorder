@@ -8,7 +8,7 @@
   <meta http-equiv="Expires" content="0" />
   <title>Church Service & Membership Recorder</title>
   <!-- V2 design tokens and shared components. Loaded first so its cascade layers rank below Tailwind utilities. -->
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.11" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.12" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -430,7 +430,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo" width="48" height="48" />
         <div class="tjc-brand-text">
           <h1 class="tjc-app-name">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-08.11</div>
+          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-08.12</div>
         </div>
       </div>
       <div class="tjc-header-tools">
@@ -898,10 +898,11 @@
                 <div class="set-block set-block-first">
                   <label class="block text-sm text-slate-600" for="inviteUserEmail">Email address</label>
                   <input id="inviteUserEmail" class="input mt-1" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" aria-describedby="inviteUserEmailHelp" />
-                  <p id="inviteUserEmailHelp" class="set-help mt-2 mb-0">Enter the person’s email, then use Send invitation to open your email app with the message filled in. You send it from your own email app.</p>
+                  <p id="inviteUserEmailHelp" class="set-help mt-2 mb-0">Enter the person’s email, then Compose in Gmail or Open email app. Both fill in the recipient, subject and message for you to review and send yourself. Use the copy buttons if a compose window is blocked.</p>
                   <p id="inviteUserStatus" class="mt-2 text-sm text-slate-600" role="status" aria-live="polite"></p>
                   <div class="set-actions mt-3">
-                    <button type="button" id="btnInviteSend" class="btn btn-primary">Send invitation</button>
+                    <button type="button" id="btnInviteGmail" class="btn btn-primary">Compose in Gmail</button>
+                    <button type="button" id="btnInviteMailto" class="btn btn-secondary">Open email app</button>
                     <button type="button" id="btnInviteCopyMessage" class="btn btn-secondary">Copy invitation</button>
                     <button type="button" id="btnInviteCopyLink" class="btn btn-secondary">Copy live app link</button>
                   </div>
@@ -972,7 +973,7 @@
                 <p id="appInfoDatabaseBlurb" class="hidden text-sm text-slate-500 mt-1">App source code is maintained on GitHub. In database mode, live membership records save to the shared database. JSON exports are backups for the church’s restricted Drive folder.</p>
                 <div class="mt-3 grid gap-1 text-sm text-slate-700">
                   <div>Build: <span id="settingsBuildNumber" class="mono font-medium">—</span></div>
-                  <div class="break-anywhere">Live app: <a id="linkOpenLiveApp" class="text-emerald-700 underline" href="https://victorwkliu.github.io/tjckw-service-membership-recorder/" target="_blank" rel="noopener">Open live app</a></div>
+                  <div class="break-anywhere">Live app: <a id="linkOpenLiveApp" class="text-emerald-700 underline" href="https://tjckw-service-membership-recorder.web.app/" target="_blank" rel="noopener">Open live app</a></div>
                   <div class="break-anywhere">GitHub repository: <a id="linkOpenSourceRepo" class="text-emerald-700 underline" href="https://github.com/victorwkliu/tjckw-service-membership-recorder" target="_blank" rel="noopener">Open source repository</a></div>
                 </div>
                 <div class="control-pair mt-3">
@@ -1576,6 +1577,7 @@
   <script src="voter-eligibility.js"></script>
   <script src="member-address-import.js"></script>
   <script src="church-model.js"></script>
+  <script src="app-config.js"></script>
   <script src="invite-users.js"></script>
   <script src="firebase-config.js"></script>
   <script src="firebase-client.js"></script>
@@ -1630,7 +1632,7 @@
         driveFolderLabel: 'Google Drive → My Drive → Service&Membership Record',
         driveFolderUrl: '',
         expectedOfficialFilename: 'church-recorder-data.json',
-        liveAppUrl: 'https://victorwkliu.github.io/tjckw-service-membership-recorder/',
+        liveAppUrl: (window.AppConfig && AppConfig.CANONICAL_LIVE_APP_URL) || 'https://tjckw-service-membership-recorder.web.app/',
         appSourceFolderLabel: '',
         appSourceFolderUrl: '',
         sourceRepoUrl: 'https://github.com/victorwkliu/tjckw-service-membership-recorder',
@@ -2086,9 +2088,9 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-08.11';
+    const APP_BUILD = '2026-12-08.12';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
-    const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
+    const LIVE_APP_URL_DEFAULT = (window.AppConfig && AppConfig.CANONICAL_LIVE_APP_URL) || 'https://tjckw-service-membership-recorder.web.app/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
     const canUseFileSystemAccess = () => typeof window.showOpenFilePicker === 'function' && typeof window.showSaveFilePicker === 'function';
     const isIpadLikeBrowser = () => /iPad|iPhone|iPod/.test(navigator.userAgent || '') || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -2106,7 +2108,8 @@
       return OFFICIAL_FILENAME_DEFAULT;
     }
     function getLiveAppUrl(){
-      return (state.meta?.liveAppUrl || defaults().meta.liveAppUrl || LIVE_APP_URL_DEFAULT).trim() || LIVE_APP_URL_DEFAULT;
+      // Canonical church-branded Hosting URL (AppConfig). Do not prefer a stale meta.liveAppUrl from older JSON.
+      return String(LIVE_APP_URL_DEFAULT || '').trim() || 'https://tjckw-service-membership-recorder.web.app/';
     }
     function getSourceRepoUrl(){
       return (state.meta?.sourceRepoUrl || defaults().meta.sourceRepoUrl || SOURCE_REPO_URL_DEFAULT).trim() || SOURCE_REPO_URL_DEFAULT;
@@ -2685,7 +2688,7 @@
       state.meta.driveFolderUrl = (document.getElementById('driveFolderUrl')?.value || '').trim();
       state.meta.driveLocationHint = state.meta.driveFolderLabel;
       // Keep fixed live/repo defaults in meta for shared JSON compatibility without editable UI fields
-      if(!state.meta.liveAppUrl) state.meta.liveAppUrl = LIVE_APP_URL_DEFAULT;
+      state.meta.liveAppUrl = getLiveAppUrl();
       if(!state.meta.sourceRepoUrl) state.meta.sourceRepoUrl = SOURCE_REPO_URL_DEFAULT;
       const ok = saveState();
       toast(ok ? 'Folder settings saved (carried in the official JSON)' : 'Save failed (storage blocked)');
@@ -7926,42 +7929,68 @@
       const Invite = window.InviteUsers;
       if (!Invite) return;
       const emailInput = document.getElementById('inviteUserEmail');
-      const sendBtn = document.getElementById('btnInviteSend');
+      const gmailBtn = document.getElementById('btnInviteGmail');
+      const mailtoBtn = document.getElementById('btnInviteMailto');
       const copyMsgBtn = document.getElementById('btnInviteCopyMessage');
       const copyLinkBtn = document.getElementById('btnInviteCopyLink');
-      if (!emailInput || !sendBtn || !copyMsgBtn || !copyLinkBtn) return;
+      if (!emailInput || !gmailBtn || !mailtoBtn || !copyMsgBtn || !copyLinkBtn) return;
+      const liveUrl = () => getLiveAppUrl();
 
-      sendBtn.addEventListener('click', () => {
+      function requireInviteEmail(){
         const email = Invite.normalizeInviteEmail(emailInput.value);
         if (!Invite.isValidInviteEmail(email)) {
           setInviteStatus('Enter a valid email address that includes @ and a domain.', 'danger');
           emailInput.focus();
+          return '';
+        }
+        return email;
+      }
+
+      gmailBtn.addEventListener('click', () => {
+        const email = requireInviteEmail();
+        if (!email) return;
+        let gmailUrl;
+        try {
+          gmailUrl = Invite.buildGmailComposeUrl(email, liveUrl());
+        } catch (err) {
+          setInviteStatus((err && err.message) || 'Could not prepare the Gmail invitation.', 'danger');
           return;
         }
+        const opened = window.open(gmailUrl, '_blank', 'noopener');
+        if (!opened) {
+          setInviteStatus('Gmail compose was blocked. Use Copy invitation, then paste into Gmail yourself. This app does not send the message.', 'danger');
+          return;
+        }
+        setInviteStatus('Opened Gmail compose with the invitation filled in. Review it in Gmail, then send it yourself. This app does not send the message. Sharing the link does not grant access.', 'success');
+      });
+
+      mailtoBtn.addEventListener('click', () => {
+        const email = requireInviteEmail();
+        if (!email) return;
         let mailto;
         try {
-          mailto = Invite.buildMailtoUrl(email);
+          mailto = Invite.buildMailtoUrl(email, liveUrl());
         } catch (err) {
           setInviteStatus((err && err.message) || 'Could not prepare the invitation email.', 'danger');
           return;
         }
-        setInviteStatus('Opening your email app. Review the message, then send it yourself. Sharing the link does not grant access.', 'success');
+        setInviteStatus('Opening your device email app with the invitation filled in. Review it there, then send it yourself. This app does not send the message. Sharing the link does not grant access.', 'success');
         window.location.href = mailto;
       });
 
       copyMsgBtn.addEventListener('click', async () => {
-        const ok = await copyText(Invite.invitationClipboardText());
+        const ok = await copyText(Invite.invitationClipboardText(liveUrl()));
         if (ok) {
-          setInviteStatus('Invitation copied. It does not include church records, and the link alone does not grant access.', 'success');
+          setInviteStatus('Invitation copied. It does not include church records, and the link alone does not grant access. Paste it into your email app to send it yourself.', 'success');
           toast('Invitation copied');
         } else {
-          setInviteStatus('Could not copy the invitation. Select and copy it manually, or use Send invitation.', 'danger');
+          setInviteStatus('Could not copy the invitation. Select and copy it manually, or try Compose in Gmail / Open email app.', 'danger');
           toast('Copy failed');
         }
       });
 
       copyLinkBtn.addEventListener('click', async () => {
-        const ok = await copyText(Invite.LIVE_APP_URL);
+        const ok = await copyText(liveUrl());
         if (ok) {
           setInviteStatus('Live app link copied. Sharing this link does not grant access.', 'success');
           toast('Live app link copied');

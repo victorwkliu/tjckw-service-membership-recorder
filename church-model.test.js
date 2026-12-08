@@ -959,7 +959,7 @@ run('empty cloud startup plans no writes, and a real member edit still does', ()
     driveFolderLabel: 'Google Drive → My Drive → Service&Membership Record',
     driveFolderUrl: '',
     expectedOfficialFilename: 'church-recorder-data.json',
-    liveAppUrl: 'https://victorwkliu.github.io/tjckw-service-membership-recorder/',
+    liveAppUrl: 'https://tjckw-service-membership-recorder.web.app/',
     appSourceFolderLabel: '',
     appSourceFolderUrl: '',
     sourceRepoUrl: 'https://github.com/victorwkliu/tjckw-service-membership-recorder',

@@ -3,6 +3,61 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
+  "hosting": [
+    {
+      "target": "app",
+      "public": ".",
+      "ignore": [
+        "firebase.json",
+        "firebase.cutover.json",
+        ".firebaserc",
+        "**/.*",
+        "**/node_modules/**",
+        "private-backups/**",
+        "emulator-data/**",
+        "emulator-backups/**",
+        "scripts/**",
+        "docs/**",
+        "**/*.test.js",
+        "tmp-*.js",
+        "security-migration.js",
+        "security-migration*.js",
+        "firestore-rules-emulator.js",
+        "package.json",
+        "package-lock.json",
+        "README*",
+        "church-recorder*.json",
+        "*-private-backup*.json",
+        "security-migration-report*.json",
+        "**/*serviceAccount*.json",
+        "**/*credentials*.json",
+        "**/*.pem",
+        "**/*.p12",
+        ".env",
+        ".env.*"
+      ],
+      "headers": [
+        {
+          "source": "**/*.@(js|css)",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
+        },
+        {
+          "source": "index.html",
+          "headers": [
+            {
+              "key": "Cache-Control",
+              "value": "no-cache"
+            }
+          ]
+        }
+      ]
+    }
+  ],
   "emulators": {
     "auth": { "host": "0.0.0.0", "port": 9099 },
     "firestore": { "host": "0.0.0.0", "port": 8080 },

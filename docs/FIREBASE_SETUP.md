@@ -6,13 +6,14 @@ The live GitHub Pages site stays on the production checkpoint until this branch 
 
 - Cloud Firestore Standard, Spark (no Blaze billing)
 - Firebase Authentication with Google Sign-In
-- Existing GitHub Pages frontend
+- Preferred live frontend: Firebase Hosting site `tjckw-service-membership-recorder` → `https://tjckw-service-membership-recorder.web.app/`
+- Existing GitHub Pages frontend remains available until Hosting is verified (do not redirect or delete Pages yet)
 - Existing church Google Drive folder for JSON backups
 - Church-owned Google account as the Firebase project owner
 - Database region: **Toronto (`northamerica-northeast2`)**
 - If Toronto is not offered for the product, use Montreal (`northamerica-northeast1`)
 
-The web app config is not a service-account key, but it stays out of git until the church project exists. Copy `firebase-config.example.js` to `firebase-config.js` (gitignored) after the console steps below.
+The web app config is public client config (not a service-account key). Keep `firebase-config.js` in the app folder for Hosting and Pages. Canonical live URL is defined once in `app-config.js`.
 
 ## Local emulator
 
@@ -35,7 +36,7 @@ Pause here until the project owner can sign in to the Firebase console.
 2. Create a project, for example `tjckw-service-membership`. Leave Google Analytics off.
 3. Confirm the plan is **Spark**.
 4. Build → Authentication → Get started → Sign-in method → enable **Google**. Set a support email on that church account.
-5. Authentication → Settings → Authorized domains → add `victorwkliu.github.io` and `localhost`.
+5. Authentication → Settings → Authorized domains → keep `localhost`, `127.0.0.1`, `victorwkliu.github.io`, and ensure `tjckw-service-membership-recorder.web.app` (and `*.web.app` / `*.firebaseapp.com` if listed) are present before Hosting cutover. Google sign-in on iPad needs this Hosting domain; LAN IP is not enough.
 6. Build → Firestore Database → Create database.
    - Edition: **Standard**
    - Location: **northamerica-northeast2 (Toronto)**. This cannot be changed later.

@@ -1,0 +1,14 @@
+{
+  "projects": {
+    "default": "tjckw-service-membership"
+  },
+  "targets": {
+    "tjckw-service-membership": {
+      "hosting": {
+        "app": [
+          "tjckw-service-membership-recorder"
+        ]
+      }
+    }
+  }
+}

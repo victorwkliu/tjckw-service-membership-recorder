@@ -16,7 +16,7 @@ Rules: implementation alone is not a pass; preserve earlier verified evidence un
 
 ---
 
-## Progress summary (updated 2026-12-08 ~10:35)
+## Progress summary (updated 2026-12-08 ~12:00)
 
 | Measure | Value |
 |---|---|
@@ -26,7 +26,7 @@ Rules: implementation alone is not a pass; preserve earlier verified evidence un
 | **Blocked criteria** | **0** |
 | **Current work** | **Release checklist closed** for Build **2026-12-07.11** cutover (A+B+C + physical smoke). |
 | **Blockers** | None for required launch criteria. |
-| **Next action** | Separate follow-ups only: review/publish Build **2026-12-08.11** (invite users + .12 init gate); optional TEST cleanup (needs approval). |
+| **Next action** | Separate follow-ups only: review Hosting cutover candidate **2026-12-08.12** (church-branded URL + invite Gmail flow); optional TEST cleanup (needs approval). |
 
 **Open Dev criteria:** **none** (37/37).  
 **Open required Prod criteria:** **none** (28/28).
@@ -39,7 +39,7 @@ Conditional rollback is **not** in the required denominator. Unused rollback ≠
 | Class | Items |
 |---|---|
 | **Required launch gates (still open)** | **None** |
-| **Separate follow-ups (not required checklist gaps)** | Review/publish Build **2026-12-08.11** (Administrator Invite users + retained .12 sign-in init gate); TEST record cleanup only with separate approval |
+| **Separate follow-ups (not required checklist gaps)** | Review/deploy Build **2026-12-08.12** church-branded Hosting (`tjckw-service-membership-recorder.web.app`) + Gmail invite flow + init gate — **do not** redirect/disable Pages until verified; TEST cleanup only with separate approval |
 | **Conditional (only if rolling back)** | Redeploy fixed-role rules + restore complete dump + site tag `checkpoint/production-2026-11-11.6` — artifacts preserved; **do not count as fail if unused** |
 
 **Live URL:** `https://victorwkliu.github.io/tjckw-service-membership-recorder/` · Build **2026-12-07.11** · project `tjckw-service-membership` · rollback site tag `checkpoint/production-2026-11-11.6` (`1a4193e`) preserved.
@@ -54,7 +54,7 @@ Conditional rollback is **not** in the required denominator. Unused rollback ≠
 
 **Accounts (Victor admin never changed):** Victor `victorwk.liu@gmail.com` / `apVuLBBlq8bFvXcrcPhzKRgGc3a2` = Administrator (only registry UID). Sole non-admin: `liukochien@gmail.com` — `approved` + three recorder roles.
 
-**Branch tip (unpublished follow-up):** `feature/firebase-multi-user` · next candidate Build **2026-12-08.11** (Invite users + sign-in init gate from .12). Live Pages remain **2026-12-07.11** until publish is authorized.
+**Branch tip (unpublished follow-up):** `feature/firebase-multi-user` · candidate Build **2026-12-08.12** (church-branded Hosting URL + Compose in Gmail / Open email app + init gate). Live Pages remain **2026-12-07.11**; preferred Hosting site created empty — **await deploy authorization**.
 
 **Main vs isolated stacks:** Local emulator stack separate from Pages. Isolated cutover uses `firebase.cutover.json` (`:8090` / `:4610`) only.
 
@@ -764,7 +764,7 @@ Stage Dev-complete. No further physical Dev criteria.
 
 ### Remaining / next
 
-**Stage 8 / required checklist closed.** Separate follow-ups only: review/publish Build **2026-12-08.11** if desired; TEST cleanup only with separate approval. Prefer retaining legacy fields. **Never** temporarily open database access. Rollback remains conditional (unused ≠ fail).
+**Stage 8 / required checklist closed.** Separate follow-ups only: review/deploy church-branded Hosting candidate **2026-12-08.12** if desired (Pages stay until verified); TEST cleanup only with separate approval. Prefer retaining legacy fields. **Never** temporarily open database access. Rollback remains conditional (unused ≠ fail).
 
 ---
 
@@ -814,3 +814,4 @@ Conditional Stage 8 rollback is tracked separately and is **not** included in th
 - **2026-12-08 ~10:12 — Checklist closed.** iPad post-import **passed**: official Dec 5 services visible; Members shows **65** with official records. Stage8 Prod **10/10**; required Prod **28/28**; verified stages **8/8**. Required launch gates **none**. Separate follow-ups retained: unpublished Build **.12** (`acff03f`); TEST cleanup only with approval. Rollback conditional / unused.
 - **2026-12-08 ~10:24 — Post-launch enhancement (not a reopen):** Administrator-only Settings **Invite users** (mailto + copy invitation + copy live link); Build candidate **2026-12-08.11** includes .12 sign-in init gate. Launch checklist remains closed. TEST records not deleted.
 - **2026-12-08 ~10:35 — Candidate Build 2026-12-08.11 prepared on branch (unpublished):** Invite users Settings panel + retained .12 Firebase init gate; `npm test` green including `invite-users.test.js`. Feature branch push only — **do not publish** Pages until reviewed. Launch checklist still closed **8/8 · 28/28**. TEST records retained.
+- **2026-12-08 ~12:00 — Hosting URL cutover prepared (not deployed):** Preferred Hosting site `tjckw-service-membership-recorder` created in project `tjckw-service-membership` (URL `https://tjckw-service-membership-recorder.web.app/`). Candidate Build **2026-12-08.12** centralizes that canonical URL, adds Compose in Gmail + Open email app invite flow, Hosting allowlist in `firebase.json` / `.firebaserc`. Pages left unchanged; no redirect/disable. Awaiting review before Hosting deploy and Auth domain confirmation. TEST/records/roles/rules untouched.
