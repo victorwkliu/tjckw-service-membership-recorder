@@ -124,6 +124,9 @@ test('Appearance control and dark scheme tokens exist without altering the logo'
   assert.ok(darkBlock.includes('--tjc-warning: #E0B35A'));
   assert.ok(darkBlock.includes('--tjc-danger: #E07A73'));
   assert.ok(!/#121A22|#1A2430|#6FA6D2|#243444/i.test(darkBlock), 'old blue-tinted dark tokens removed');
+  assert.ok(css.includes('--tjc-header-bg: #FFFFFF'));
+  assert.ok(/html\[data-color-scheme="dark"\]\s*\.tjc-header\s*\{[^}]*background:\s*#FFFFFF\s*!important/.test(css));
+  assert.ok(/\.tjc-header\s+\.badge\[data-tone="success"\]/.test(css));
 });
 
 if (failures) {

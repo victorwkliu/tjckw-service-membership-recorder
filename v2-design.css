@@ -340,15 +340,26 @@
   .alert-spaced { margin-top: var(--tjc-space-4); }
   .alert-action { margin-top: var(--tjc-space-3); }
 
-  /* ---- Application header -------------------------------------------- */
+  /* ---- Application header --------------------------------------------
+     Title bar stays white in Light, Dark, and System. Body chrome may still
+     follow the charcoal dark scheme; logo artwork is never altered. */
   .tjc-header {
+    --tjc-header-bg: #FFFFFF;
+    --tjc-header-border: #D9E0E7;
+    --tjc-header-text: #1B2733;
+    --tjc-header-text-2: #3E4F5F;
+    --tjc-header-muted: #5F6F7E;
+    --tjc-header-surface: #FFFFFF;
+    --tjc-header-raised: #E9EEF3;
+    --tjc-header-control-border: #B9C4CF;
     position: sticky;
     top: 0;
     z-index: 30;
-    background: color-mix(in srgb, var(--tjc-surface) 96%, transparent);
-    border-bottom: 1px solid var(--tjc-border);
-    -webkit-backdrop-filter: blur(8px);
-    backdrop-filter: blur(8px);
+    background: var(--tjc-header-bg);
+    border-bottom: 1px solid var(--tjc-header-border);
+    color: var(--tjc-header-text);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
   .tjc-header-inner {
     display: flex;
@@ -365,10 +376,10 @@
   /* Proportional size only. The image is square and stays square. */
   .tjc-logo { display: block; flex: 0 0 auto; width: var(--tjc-logo-size); height: var(--tjc-logo-size); object-fit: contain; }
   .tjc-brand-text { min-width: 0; }
-  .tjc-app-name { margin: 0; font-size: var(--tjc-text-lg); font-weight: 700; line-height: 1.2; color: var(--tjc-primary); letter-spacing: -0.005em; overflow-wrap: anywhere; }
-  .tjc-build { margin-top: 0.125rem; font-size: 0.6875rem; line-height: 1; color: var(--tjc-muted); }
+  .tjc-app-name { margin: 0; font-size: var(--tjc-text-lg); font-weight: 700; line-height: 1.2; color: var(--tjc-header-text); letter-spacing: -0.005em; overflow-wrap: anywhere; }
+  .tjc-build { margin-top: 0.125rem; font-size: 0.6875rem; line-height: 1; color: var(--tjc-header-muted); }
 
-  .tjc-header-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--tjc-space-2) var(--tjc-space-3); min-width: 0; flex: 0 1 auto; }
+  .tjc-header-tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--tjc-space-2) var(--tjc-space-3); min-width: 0; flex: 0 1 auto; color: var(--tjc-header-text); }
 
   /* Appearance: available to every signed-in or signed-out user (not Settings-only). */
   .tjc-appearance {
@@ -379,9 +390,9 @@
     margin: 0;
     font-size: var(--tjc-text-xs);
     font-weight: 600;
-    color: var(--tjc-text-2);
+    color: var(--tjc-header-text-2);
   }
-  .tjc-appearance-label { white-space: nowrap; }
+  .tjc-appearance-label { white-space: nowrap; color: var(--tjc-header-text-2); }
   .tjc-appearance-select {
     width: auto;
     min-width: 7.5rem;
@@ -389,6 +400,62 @@
     min-height: var(--tjc-control-compact);
     padding-top: 0;
     padding-bottom: 0;
+    background-color: var(--tjc-header-surface);
+    color: var(--tjc-header-text);
+    border-color: var(--tjc-header-control-border);
+  }
+  .tjc-header .btn-ghost,
+  .tjc-header .btn-secondary,
+  .tjc-header .btn-sm {
+    background: var(--tjc-header-surface);
+    color: var(--tjc-header-text);
+    border-color: var(--tjc-header-control-border);
+  }
+  .tjc-header .btn-ghost:hover:not(:disabled):not([aria-disabled="true"]),
+  .tjc-header .btn-secondary:hover:not(:disabled):not([aria-disabled="true"]),
+  .tjc-header .btn-sm:hover:not(:disabled):not([aria-disabled="true"]) {
+    background: var(--tjc-header-raised);
+    color: var(--tjc-header-text);
+    border-color: var(--tjc-header-control-border);
+  }
+  .tjc-header .btn-ghost:active:not(:disabled):not([aria-disabled="true"]),
+  .tjc-header .btn-secondary:active:not(:disabled):not([aria-disabled="true"]),
+  .tjc-header .btn-sm:active:not(:disabled):not([aria-disabled="true"]) {
+    background: #D9E0E7;
+    color: var(--tjc-header-text);
+    border-color: #A8B4C0;
+  }
+  /* Header status badges stay on the light title bar in every appearance */
+  .tjc-header .badge {
+    --badge-bg: #F1F4F7;
+    --badge-fg: #3E4F5F;
+    --badge-bd: #DCE3EA;
+    --badge-dot: #8997A5;
+  }
+  .tjc-header .badge[data-tone="success"] {
+    --badge-bg: #E3F3EB;
+    --badge-fg: #17623F;
+    --badge-bd: #BFE2D0;
+    --badge-dot: #23865B;
+  }
+  .tjc-header .badge[data-tone="warning"] {
+    --badge-bg: #FBF0DA;
+    --badge-fg: #7A5212;
+    --badge-bd: #F0D9A8;
+    --badge-dot: #D69A35;
+  }
+  .tjc-header .badge[data-tone="danger"] {
+    --badge-bg: #FBE9E7;
+    --badge-fg: #8F2A24;
+    --badge-bd: #F0C4BF;
+    --badge-dot: #B4362F;
+  }
+  .tjc-header .badge[data-tone="accent"],
+  .tjc-header .badge[data-tone="primary"] {
+    --badge-bg: #E9EEF3;
+    --badge-fg: #18354D;
+    --badge-bd: #C9D5DF;
+    --badge-dot: #18354D;
   }
 
   /* ---- Identity, role, and connection status ------------------------- */
@@ -409,10 +476,10 @@
     width: var(--tjc-touch);
     height: var(--tjc-touch);
     padding: 0;
-    border: 1px solid var(--tjc-border-strong);
+    border: 1px solid var(--tjc-header-control-border);
     border-radius: 50%;
-    background: var(--tjc-surface-secondary);
-    color: var(--tjc-primary);
+    background: var(--tjc-header-raised);
+    color: var(--tjc-header-text);
     font-family: inherit;
     font-size: 0.875rem;
     font-weight: 700;
@@ -422,8 +489,8 @@
     -webkit-tap-highlight-color: transparent;
     transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
   }
-  .tjc-avatar:hover:not(:disabled) { border-color: var(--tjc-primary); }
-  .tjc-avatar[aria-expanded="true"] { background: var(--tjc-primary); border-color: var(--tjc-primary); color: #fff; }
+  .tjc-avatar:hover:not(:disabled) { border-color: #18354D; background: #DDE4EB; color: var(--tjc-header-text); }
+  .tjc-avatar[aria-expanded="true"] { background: #18354D; border-color: #18354D; color: #fff; }
   .tjc-avatar:disabled { cursor: default; opacity: 0.7; }
 
   /* Account menu: full name, role(s) and Sign out */
@@ -449,9 +516,18 @@
   .tjc-user-name { font-size: var(--tjc-text-md); font-weight: 650; color: var(--tjc-text); line-height: 1.25; overflow-wrap: anywhere; }
   .tjc-role-list { display: flex; flex-wrap: wrap; gap: 0.25rem; min-width: 0; }
   .tjc-role-list:empty { display: none; }    .tjc-status-badges { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tjc-space-2); min-width: 0; }
-  .tjc-sync { font-size: var(--tjc-text-xs); color: var(--tjc-muted); white-space: nowrap; }
+  .tjc-sync { font-size: var(--tjc-text-xs); color: var(--tjc-header-muted); white-space: nowrap; }
   .tjc-status-actions { display: flex; align-items: center; gap: var(--tjc-space-2); }
   .tjc-status-error { flex: 1 1 100%; }
+  .tjc-header .tjc-file-status {
+    background: var(--tjc-header-raised);
+    color: var(--tjc-header-text-2);
+    border-color: var(--tjc-header-control-border);
+  }
+  .tjc-header .alert {
+    /* Keep header warnings readable on the white title bar */
+    color: inherit;
+  }
 
   /* Drive-file status chip (file mode) */
   .tjc-file-status { display: inline-flex; align-items: center; gap: var(--tjc-space-2); min-width: 0; max-width: 100%; padding: 0.375rem 0.75rem; border: 1px solid var(--tjc-border); border-radius: var(--tjc-radius-md); font-size: var(--tjc-text-xs); font-weight: 600; white-space: normal; }
@@ -1094,10 +1170,102 @@ html[data-color-scheme="dark"] body {
   color: var(--tjc-text);
 }
 
+/* Title bar remains white even when the page body is charcoal dark */
 html[data-color-scheme="dark"] .tjc-header {
-  background: color-mix(in srgb, var(--tjc-surface) 96%, transparent);
-  border-bottom-color: var(--tjc-border);
+  background: #FFFFFF !important;
+  border-bottom-color: #D9E0E7 !important;
+  color: #1B2733 !important;
 }
+html[data-color-scheme="dark"] .tjc-header .tjc-app-name,
+html[data-color-scheme="dark"] .tjc-header .tjc-build,
+html[data-color-scheme="dark"] .tjc-header .tjc-sync,
+html[data-color-scheme="dark"] .tjc-header .tjc-appearance,
+html[data-color-scheme="dark"] .tjc-header .tjc-appearance-label {
+  color: inherit;
+}
+html[data-color-scheme="dark"] .tjc-header .tjc-app-name { color: #1B2733 !important; }
+html[data-color-scheme="dark"] .tjc-header .tjc-build,
+html[data-color-scheme="dark"] .tjc-header .tjc-sync { color: #5F6F7E !important; }
+html[data-color-scheme="dark"] .tjc-header .tjc-appearance,
+html[data-color-scheme="dark"] .tjc-header .tjc-appearance-label { color: #3E4F5F !important; }
+html[data-color-scheme="dark"] .tjc-header .tjc-appearance-select,
+html[data-color-scheme="dark"] .tjc-header input,
+html[data-color-scheme="dark"] .tjc-header select {
+  background-color: #FFFFFF !important;
+  color: #1B2733 !important;
+  border-color: #B9C4CF !important;
+  box-shadow: none;
+}
+html[data-color-scheme="dark"] .tjc-header .btn-ghost,
+html[data-color-scheme="dark"] .tjc-header .btn-secondary,
+html[data-color-scheme="dark"] .tjc-header .btn-sm {
+  background: #FFFFFF !important;
+  color: #1B2733 !important;
+  border-color: #B9C4CF !important;
+}
+html[data-color-scheme="dark"] .tjc-header .btn-ghost:hover:not(:disabled):not([aria-disabled="true"]),
+html[data-color-scheme="dark"] .tjc-header .btn-secondary:hover:not(:disabled):not([aria-disabled="true"]),
+html[data-color-scheme="dark"] .tjc-header .btn-sm:hover:not(:disabled):not([aria-disabled="true"]) {
+  background: #E9EEF3 !important;
+  color: #1B2733 !important;
+}
+html[data-color-scheme="dark"] .tjc-header .tjc-avatar {
+  background: #E9EEF3 !important;
+  color: #1B2733 !important;
+  border-color: #B9C4CF !important;
+}
+html[data-color-scheme="dark"] .tjc-header .tjc-avatar:hover:not(:disabled) {
+  background: #DDE4EB !important;
+  border-color: #18354D !important;
+  color: #1B2733 !important;
+}
+html[data-color-scheme="dark"] .tjc-header .tjc-avatar[aria-expanded="true"] {
+  background: #18354D !important;
+  border-color: #18354D !important;
+  color: #FFFFFF !important;
+}
+html[data-color-scheme="dark"] .tjc-header .tjc-file-status {
+  background: #E9EEF3 !important;
+  color: #3E4F5F !important;
+  border-color: #B9C4CF !important;
+}
+html[data-color-scheme="dark"] .tjc-header .badge,
+html[data-color-scheme="dark"] .tjc-header #cloudConnBadge,
+html[data-color-scheme="dark"] .tjc-header #cloudSaveBadge {
+  background: #F1F4F7 !important;
+  color: #3E4F5F !important;
+  border-color: #DCE3EA !important;
+}
+html[data-color-scheme="dark"] .tjc-header .badge[data-tone="success"],
+html[data-color-scheme="dark"] .tjc-header #cloudConnBadge[data-tone="success"],
+html[data-color-scheme="dark"] .tjc-header #cloudSaveBadge[data-tone="success"] {
+  background: #E3F3EB !important;
+  color: #17623F !important;
+  border-color: #BFE2D0 !important;
+}
+html[data-color-scheme="dark"] .tjc-header .badge[data-tone="warning"],
+html[data-color-scheme="dark"] .tjc-header #cloudConnBadge[data-tone="warning"],
+html[data-color-scheme="dark"] .tjc-header #cloudSaveBadge[data-tone="warning"] {
+  background: #FBF0DA !important;
+  color: #7A5212 !important;
+  border-color: #F0D9A8 !important;
+}
+html[data-color-scheme="dark"] .tjc-header .badge[data-tone="danger"],
+html[data-color-scheme="dark"] .tjc-header #cloudConnBadge[data-tone="danger"],
+html[data-color-scheme="dark"] .tjc-header #cloudSaveBadge[data-tone="danger"] {
+  background: #FBE9E7 !important;
+  color: #8F2A24 !important;
+  border-color: #F0C4BF !important;
+}
+/* Account menu may open over charcoal content; keep it on the light header chrome */
+html[data-color-scheme="dark"] .tjc-header .tjc-account-menu {
+  background: #FFFFFF !important;
+  color: #1B2733 !important;
+  border-color: #D9E0E7 !important;
+  box-shadow: 0 10px 24px rgba(24, 53, 77, 0.16);
+}
+html[data-color-scheme="dark"] .tjc-header .tjc-user-name { color: #1B2733 !important; }
+html[data-color-scheme="dark"] .tjc-header .tjc-account-label { color: #5F6F7E !important; }
 
 /* Inputs and raised controls use #242424; cards/dialogs stay #181818 */
 html[data-color-scheme="dark"] .input,
