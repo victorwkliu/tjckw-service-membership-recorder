@@ -1178,6 +1178,182 @@ async function migration() {
   });
 }
 
+/**
+ * Profile removal as the app commits it: users.remove audit, optional
+ * adminRegistry remove, then delete users/{uid}. Never touches Auth.
+ * options let a test omit or damage one part of the commit.
+ */
+async function userRemoval(actorUid, targetUid, options) {
+  const opts = options || {};
+  const db = opts.db || dbFor(actorUid);
+  const current = await serverDoc('users/' + targetUid);
+  if (!current && !opts.allowMissing) throw new Error('missing users/' + targetUid);
+  const before = personOf(current || {});
+  const revision = Number((current && current.revision) || 0) + 1 + (opts.revisionSkew || 0);
+  const entry = Object.assign(
+    ChurchModel.userRemovalAuditEntry(actorUid, Object.assign({ uid: targetUid }, before), revision, NOW),
+    opts.auditPatch || {}
+  );
+  if (opts.auditDocId) entry.id = opts.auditDocId;
+
+  const batch = writeBatch(db);
+  if (!opts.noAudit) {
+    batch.set(doc(db, 'auditLogs/' + entry.id), auditDoc(entry));
+  }
+  const registry = opts.registry || await serverDoc('adminRegistry/app');
+  const wasAdmin = ChurchModel.isApprovedAdminPerson(Object.assign({ uid: targetUid }, before));
+  if (wasAdmin && registry && !opts.noRegistry) {
+    const demoted = { status: 'pending', roles: [] };
+    const plan = opts.forcePlan || ChurchModel.planAdminRegistryChange(registry.uids, targetUid, before, demoted);
+    if (plan.ok && plan.change) {
+      const registryRevision = Number(registry.revision) + 1 + (opts.registryRevisionSkew || 0);
+      const nextRegistry = Object.assign({
+        uids: plan.uids,
+        change: plan.change,
+        revision: registryRevision,
+        updatedAt: NOW,
+        updatedBy: actorUid
+      }, opts.registryPatch || {});
+      batch.set(doc(db, 'adminRegistry/app'), nextRegistry);
+      if (!opts.noRegistryAudit) {
+        batch.set(
+          doc(db, 'auditLogs/adminRegistry_r' + nextRegistry.revision),
+          auditDoc(ChurchModel.registryAuditEntry(actorUid, nextRegistry, nextRegistry.revision, NOW))
+        );
+      }
+    }
+  }
+  if (!opts.noDelete) {
+    batch.delete(doc(db, 'users/' + targetUid));
+  }
+  return batch.commit();
+}
+
+async function userRemovalSuite() {
+  await check('admin can remove another non-admin with paired users.remove audit', async () => {
+    await seed();
+    const beforeMembers = await serverDoc('members/m1');
+    const beforeServices = await serverDoc('services/s1');
+    const beforeAttendance = await serverDoc('attendance/entry__s1__m1');
+    const beforeSeedAudit = await serverDoc('auditLogs/seed');
+    await assertSucceeds(userRemoval('admin', 'viewer'));
+    assert.strictEqual(await serverDoc('users/viewer'), null);
+    const log = await serverDoc('auditLogs/user_viewer_r2');
+    assert.strictEqual(log.action, 'users.remove');
+    assert.strictEqual(log.actorUid, 'admin');
+    assert.strictEqual(log.details.targetUid, 'viewer');
+    assert.strictEqual(log.details.authAccountDeleted, false);
+    assert.strictEqual(log.details.createsPendingOnReturn, true);
+    assert.deepStrictEqual((await serverDoc('adminRegistry/app')).uids.slice().sort(), ['admin', 'admin2']);
+    assert.deepStrictEqual(await serverDoc('members/m1'), beforeMembers);
+    assert.deepStrictEqual(await serverDoc('services/s1'), beforeServices);
+    assert.deepStrictEqual(await serverDoc('attendance/entry__s1__m1'), beforeAttendance);
+    assert.deepStrictEqual(await serverDoc('auditLogs/seed'), beforeSeedAudit);
+  });
+
+  await check('missing or invalid removal audit is denied', async () => {
+    await seed();
+    await assertFails(userRemoval('admin', 'viewer', { noAudit: true }));
+    await assertFails(userRemoval('admin', 'viewer', { auditPatch: { action: 'users.update' } }));
+    await assertFails(userRemoval('admin', 'viewer', { auditPatch: { details: { targetUid: 'viewer', authAccountDeleted: true, createsPendingOnReturn: true } } }));
+    await assertFails(userRemoval('admin', 'viewer', { auditPatch: { details: { targetUid: 'viewer', authAccountDeleted: false, createsPendingOnReturn: false } } }));
+    await assertFails(userRemoval('admin', 'viewer', { auditDocId: 'user_viewer_r9' }));
+    assert.ok(await serverDoc('users/viewer'));
+  });
+
+  await check('non-admin cannot remove another user', async () => {
+    await seed();
+    await assertFails(userRemoval('viewer', 'membership'));
+    await assertFails(userRemoval('board', 'viewer'));
+    await assertFails(userRemoval('membership', 'viewer'));
+    assert.ok(await serverDoc('users/viewer'));
+    assert.ok(await serverDoc('users/membership'));
+  });
+
+  await check('self-removal is denied', async () => {
+    await seed();
+    await assertFails(userRemoval('admin', 'admin'));
+    assert.ok(await serverDoc('users/admin'));
+    assert.deepStrictEqual((await serverDoc('users/admin')).roles, ['administrator']);
+  });
+
+  await check('last-admin removal is denied', async () => {
+    await seed();
+    await assertSucceeds(userChange('admin', 'admin2', { roles: ['viewer'] }));
+    assert.deepStrictEqual((await serverDoc('adminRegistry/app')).uids, ['admin']);
+    // The remaining administrator cannot remove themselves.
+    await assertFails(userRemoval('admin', 'admin'));
+    assert.ok(await serverDoc('users/admin'));
+    // An empty administrator list cannot be written as part of a profile delete.
+    await assertFails(userRemoval('admin', 'admin', {
+      forcePlan: { ok: true, change: { uid: 'admin', op: 'remove' }, uids: [] },
+      registryPatch: { uids: [], change: { uid: 'admin', op: 'remove' } }
+    }));
+    assert.deepStrictEqual((await serverDoc('adminRegistry/app')).uids, ['admin']);
+    assert.deepStrictEqual((await serverDoc('users/admin')).roles, ['administrator']);
+  });
+
+  await check('removing another administrator requires matching registry update atomically', async () => {
+    await seed();
+    await assertFails(userRemoval('admin', 'admin2', { noRegistry: true }));
+    await assertFails(userRemoval('admin', 'admin2', { noRegistryAudit: true }));
+    await assertFails(userRemoval('admin', 'admin2', {
+      registryPatch: { uids: ['admin2'], change: { uid: 'admin', op: 'remove' } }
+    }));
+    await assertFails(userRemoval('admin', 'admin2', {
+      registryPatch: { uids: ['admin', 'admin2'], change: { uid: 'admin2', op: 'remove' } }
+    }));
+    assert.ok(await serverDoc('users/admin2'));
+    assert.deepStrictEqual((await serverDoc('adminRegistry/app')).uids.slice().sort(), ['admin', 'admin2']);
+
+    await assertSucceeds(userRemoval('admin', 'admin2'));
+    assert.strictEqual(await serverDoc('users/admin2'), null);
+    const registry = await serverDoc('adminRegistry/app');
+    assert.deepStrictEqual(registry.uids, ['admin']);
+    assert.deepStrictEqual(registry.change, { uid: 'admin2', op: 'remove' });
+    assert.strictEqual((await serverDoc('auditLogs/user_admin2_r2')).action, 'users.remove');
+    assert.strictEqual((await serverDoc('auditLogs/adminRegistry_r2')).action, 'adminRegistry.remove');
+  });
+
+  await check('a removed user signed-in session loses church-data access', async () => {
+    await seed();
+    await assertSucceeds(getDoc(doc(dbFor('viewer'), 'members/m1')));
+    await assertSucceeds(getDoc(doc(dbFor('viewer'), 'services/s1')));
+    await assertSucceeds(userRemoval('admin', 'viewer'));
+    // Auth token may still exist; without users/{uid} the rules deny church data.
+    await assertFails(getDoc(doc(dbFor('viewer'), 'members/m1')));
+    await assertFails(getDoc(doc(dbFor('viewer'), 'services/s1')));
+    await assertFails(getDoc(doc(dbFor('viewer'), 'attendance/entry__s1__m1')));
+    await assertFails(getDoc(doc(dbFor('viewer'), 'roleCatalog/app')));
+  });
+
+  await check('signing in again creates a pending profile with no church-data access', async () => {
+    await seed();
+    await assertSucceeds(userRemoval('admin', 'viewer'));
+    assert.strictEqual(await serverDoc('users/viewer'), null);
+    const pending = ChurchModel.pendingProfile({
+      uid: 'viewer',
+      email: 'viewer@example.test',
+      displayName: 'viewer'
+    }, NOW);
+    await assertSucceeds(setDoc(doc(dbFor('viewer'), 'users/viewer'), pending));
+    const stored = await serverDoc('users/viewer');
+    assert.strictEqual(stored.status, 'pending');
+    assert.deepStrictEqual(stored.roles, []);
+    await assertFails(getDoc(doc(dbFor('viewer'), 'members/m1')));
+    await assertFails(getDoc(doc(dbFor('viewer'), 'services/s1')));
+    await assertFails(getDoc(doc(dbFor('viewer'), 'attendance/entry__s1__m1')));
+    await assertFails(bump('viewer', 'members/m1'));
+    // Historical audits and church records remain for administrators.
+    assert.ok(await serverDoc('auditLogs/user_viewer_r2'));
+    assert.ok(await serverDoc('auditLogs/seed'));
+    assert.ok(await serverDoc('members/m1'));
+    assert.ok(await serverDoc('services/s1'));
+    assert.ok(await serverDoc('attendance/entry__s1__m1'));
+    await assertSucceeds(getDoc(doc(dbFor('admin'), 'members/m1')));
+  });
+}
+
 async function main() {
   const host = emulatorHost();
   env = await initializeTestEnvironment({
@@ -1201,6 +1377,7 @@ async function main() {
   await accessLimits();
   await auditRules();
   await adminSafety();
+  await userRemovalSuite();
   await permissionSource();
   await membersFamilies();
   await migration();
