@@ -26,3 +26,6 @@ security-migration-report-*.json
 
 # Local emulator backups (synthetic test data)
 emulator-backups/
+
+# Production-prep private backups (rules text, cloud dumps) — never commit
+private-backups/
