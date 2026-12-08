@@ -41,6 +41,9 @@
   let official = false;
   let emulator = false;
   let authFailure = '';
+  // idle → loading → ready | failed. Sign-in stays disabled until ready.
+  let firebaseInit = 'idle';
+  let firebaseInitError = '';
   let db = null;
   let auth = null;
   let user = null;
@@ -264,12 +267,31 @@
     return !!(emulator && emulatorHostname() !== '127.0.0.1');
   }
 
+  function firebaseReady() {
+    return firebaseInit === 'ready' && !!auth;
+  }
+
+  function setFirebaseInit(state, detail) {
+    firebaseInit = state;
+    firebaseInitError = detail ? String(detail) : '';
+    syncSignInChoices();
+    updateHeader();
+  }
+
   function syncSignInChoices() {
     const onPage = emulatorSignInOnPage();
+    const ready = firebaseReady();
+    const failed = firebaseInit === 'failed';
     const form = document.getElementById('emulatorSignIn');
     const google = document.getElementById('btnGoogleSignIn');
-    if (form) form.classList.toggle('hidden', !onPage || !!user);
-    if (google) google.classList.toggle('hidden', onPage);
+    const retry = document.getElementById('btnFirebaseRetry');
+    // Hide sign-in until Firebase finishes starting. On failure, show Retry instead.
+    if (form) form.classList.toggle('hidden', !onPage || !!user || !ready);
+    if (google) {
+      google.classList.toggle('hidden', onPage || !!user || !ready);
+      google.disabled = !ready;
+    }
+    if (retry) retry.classList.toggle('hidden', !failed || !!user);
     // This notice covers the header, so a signed-in account that is not approved needs its own way out.
     const gateSignOut = document.getElementById('btnGateSignOut');
     if (gateSignOut) gateSignOut.classList.toggle('hidden', !user);
@@ -377,7 +399,13 @@
     if (roleLabel) roleLabel.textContent = roleIds.length > 1 ? 'Roles' : 'Role';
     let connTone = 'neutral';
     if (connLine) {
-      if (!user) connLine.textContent = 'Sign-in required';
+      if (firebaseInit === 'loading' || firebaseInit === 'idle') {
+        connLine.textContent = 'Starting…';
+        connTone = 'accent';
+      } else if (firebaseInit === 'failed') {
+        connLine.textContent = 'Unavailable';
+        connTone = 'danger';
+      } else if (!user) connLine.textContent = 'Sign-in required';
       else if (!ChurchModel.userIsApproved(user)) {
         connLine.textContent = user.status === 'disabled' ? 'Disabled' : 'Not approved';
         connTone = user.status === 'disabled' ? 'danger' : 'warning';
@@ -1863,6 +1891,9 @@
   }
 
   async function signIn() {
+    if (!firebaseReady()) {
+      throw new Error(firebaseInitError || 'Firebase is still starting. Wait for Sign in with Google, or press Retry connection.');
+    }
     const provider = new firebase.auth.GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     await auth.signInWithPopup(provider);
@@ -1873,6 +1904,9 @@
   // iPad Safari blocks that iframe, so the app comes back with no account.
   // A test email talks to the emulator directly from this page.
   async function signInEmulatorAccount(email, displayName) {
+    if (!firebaseReady()) {
+      throw new Error(firebaseInitError || 'Firebase is still starting. Wait a moment, or press Retry connection.');
+    }
     const address = String(email || '').trim();
     const name = String(displayName || '').trim();
     if (!address || address.indexOf('@') < 1) throw new Error('Enter a test email that includes @.');
@@ -2108,6 +2142,10 @@
 
   function bindUi() {
     document.getElementById('btnGoogleSignIn')?.addEventListener('click', () => {
+      if (!firebaseReady()) {
+        showGate('Firebase is not ready yet.', firebaseInitError || 'Wait for the connection to finish, or press Retry connection.');
+        return;
+      }
       signIn().catch((err) => {
         lastError = (err && (err.message || err.code)) || 'Google sign-in failed';
         showGate('Google sign-in did not finish.', lastError);
@@ -2115,12 +2153,22 @@
     });
     document.getElementById('emulatorSignIn')?.addEventListener('submit', (event) => {
       event.preventDefault();
+      if (!firebaseReady()) {
+        showGate('Firebase is not ready yet.', firebaseInitError || 'Wait for the connection to finish, or press Retry connection.');
+        return;
+      }
       const email = document.getElementById('emulatorEmail');
       const name = document.getElementById('emulatorName');
       showGate('Signing in to the local emulator…', 'Checking this test email.');
       signInEmulatorAccount(email && email.value, name && name.value).catch((err) => {
         lastError = (err && (err.message || err.code)) || 'Emulator sign-in failed';
         showGate('Emulator sign-in did not finish.', lastError);
+      });
+    });
+    document.getElementById('btnFirebaseRetry')?.addEventListener('click', () => {
+      startFirebase().catch((err) => {
+        setFirebaseInit('failed', (err && err.message) || 'Firebase did not start.');
+        showGate('Firebase did not start.', firebaseInitError);
       });
     });
     bindAccountMenu();
@@ -2200,49 +2248,44 @@
     });
   }
 
-  async function boot(clientHooks) {
-    Object.assign(hooks, clientHooks || {});
-    bindUi();
-    official = wantsOfficial();
-    if (official && !window.ChurchModel) {
-      showGate('church-model.js failed to load.', 'Keep church-model.js in the same folder as index.html, then refresh.');
-      return;
+  let authListenerBound = false;
+
+  async function startFirebase() {
+    setFirebaseInit('loading');
+    showGate('Starting Firebase…', emulator
+      ? 'Loading the local emulator connection.'
+      : 'Loading the church cloud connection.');
+    await loadScript('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-app-compat.js');
+    await loadScript('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-auth-compat.js');
+    await loadScript('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-firestore-compat.js');
+    if (typeof firebase === 'undefined' || !firebase.auth || !firebase.firestore) {
+      throw new Error('The Firebase SDK loaded incompletely. Check the network connection to gstatic.com, then press Retry connection.');
     }
-    const bar = document.getElementById('cloudStatusBar');
-    if (bar) bar.classList.toggle('hidden', !official);
-    document.body.classList.toggle('cloud-official', official);
-    if (!official) {
-      hooks.render();
-      return;
+    const config = emulator ? DEMO_CONFIG : window.FIREBASE_WEB_CONFIG;
+    if (!config || !config.projectId) {
+      const detail = 'Add firebase-config.js from the church project (projectId tjckw-service-membership), or open with ?emulator=1 for local testing.';
+      setFirebaseInit('failed', detail);
+      showGate('Firebase is not configured yet.', detail);
+      return false;
     }
-    emulator = useEmulatorNow();
-    hooks.setState(hooks.freshState());
-    hooks.render();
-    showGate('Sign in with an authorized Google account.', signedOutDetail());
-    const seedBtn = document.getElementById('btnCloudSeed');
-    if (seedBtn) seedBtn.classList.toggle('hidden', !emulator);
-    try {
-      await loadScript('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-app-compat.js');
-      await loadScript('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-auth-compat.js');
-      await loadScript('https://www.gstatic.com/firebasejs/' + SDK + '/firebase-firestore-compat.js');
-      const config = emulator ? DEMO_CONFIG : window.FIREBASE_WEB_CONFIG;
-      if (!config || !config.projectId) {
-        showGate('Firebase is not configured yet.', 'Add firebase-config.js from the church project, or open this app on localhost to use the emulators.');
-        return;
+    if (!firebase.apps.length) firebase.initializeApp(config);
+    auth = firebase.auth();
+    db = firebase.firestore();
+    if (!auth || typeof auth.signInWithPopup !== 'function') {
+      throw new Error('Firebase Auth did not initialize. Press Retry connection.');
+    }
+    if (emulator) {
+      auth.useEmulator(emulatorAuthUrl(), { disableWarnings: true });
+      db.useEmulator(emulatorHostname(), 8080);
+      if (auth.getRedirectResult) {
+        auth.getRedirectResult().catch((err) => {
+          authFailure = (err && (err.message || err.code)) || 'The emulator rejected the sign-in.';
+          showGate('Sign-in did not finish.', authFailure);
+        });
       }
-      if (!firebase.apps.length) firebase.initializeApp(config);
-      auth = firebase.auth();
-      db = firebase.firestore();
-      if (emulator) {
-        auth.useEmulator(emulatorAuthUrl(), { disableWarnings: true });
-        db.useEmulator(emulatorHostname(), 8080);
-        if (auth.getRedirectResult) {
-          auth.getRedirectResult().catch((err) => {
-            authFailure = (err && (err.message || err.code)) || 'The emulator rejected the sign-in.';
-            showGate('Sign-in did not finish.', authFailure);
-          });
-        }
-      }
+    }
+    if (!authListenerBound) {
+      authListenerBound = true;
       auth.onAuthStateChanged(async (firebaseUser) => {
         invalidateSession();
         const token = sessionToken;
@@ -2291,8 +2334,43 @@
           showGate('Could not read your access profile.', (err && err.message) || '');
         });
       });
+    }
+    setFirebaseInit('ready');
+    if (!user) showGate('Sign in with an authorized Google account.', signedOutDetail());
+    return true;
+  }
+
+  async function boot(clientHooks) {
+    Object.assign(hooks, clientHooks || {});
+    bindUi();
+    official = wantsOfficial();
+    if (official && !window.ChurchModel) {
+      setFirebaseInit('failed', 'church-model.js failed to load.');
+      showGate('church-model.js failed to load.', 'Keep church-model.js in the same folder as index.html, then refresh.');
+      return;
+    }
+    const bar = document.getElementById('cloudStatusBar');
+    if (bar) bar.classList.toggle('hidden', !official);
+    document.body.classList.toggle('cloud-official', official);
+    if (!official) {
+      hooks.render();
+      return;
+    }
+    emulator = useEmulatorNow();
+    hooks.setState(hooks.freshState());
+    hooks.render();
+    setFirebaseInit('loading');
+    showGate('Starting Firebase…', signedOutDetail());
+    const seedBtn = document.getElementById('btnCloudSeed');
+    if (seedBtn) seedBtn.classList.toggle('hidden', !emulator);
+    try {
+      await startFirebase();
     } catch (err) {
-      showGate('Firebase did not start.', (err && err.message) || 'Check the emulator or the Firebase web config.');
+      auth = null;
+      db = null;
+      authListenerBound = false;
+      setFirebaseInit('failed', (err && err.message) || 'Check the emulator or the Firebase web config.');
+      showGate('Firebase did not start.', firebaseInitError);
     }
     updateHeader();
   }

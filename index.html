@@ -8,7 +8,7 @@
   <meta http-equiv="Expires" content="0" />
   <title>Church Service & Membership Recorder</title>
   <!-- V2 design tokens and shared components. Loaded first so its cascade layers rank below Tailwind utilities. -->
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-07.11" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-07.12" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -430,14 +430,14 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo" width="48" height="48" />
         <div class="tjc-brand-text">
           <h1 class="tjc-app-name">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-07.11</div>
+          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-07.12</div>
         </div>
       </div>
       <div class="tjc-header-tools">
         <div id="cloudStatusBar" class="tjc-status hidden" role="group" aria-label="Signed-in account and connection status">
           <div class="tjc-status-badges">
-            <span id="cloudConnBadge" class="badge" data-tone="neutral"><span class="badge-dot" aria-hidden="true"></span><span id="cloudConnLine">Offline</span></span>
-            <span id="cloudSaveBadge" class="badge" data-tone="neutral"><span class="badge-dot" aria-hidden="true"></span><span id="cloudSaveLine">Saved</span></span>
+            <span id="cloudConnBadge" class="badge" data-tone="neutral"><span class="badge-dot" aria-hidden="true"></span><span id="cloudConnLine">Starting…</span></span>
+            <span id="cloudSaveBadge" class="badge" data-tone="neutral"><span class="badge-dot" aria-hidden="true"></span><span id="cloudSaveLine">No unsaved changes</span></span>
             <span id="cloudSyncLine" class="tjc-sync">Last sync: —</span>
           </div>
           <div class="tjc-status-actions">
@@ -1523,7 +1523,8 @@
       <p id="authGateMessage" class="mt-2 text-sm text-slate-700">Sign in with an authorized Google account.</p>
       <p id="authGateDetail" class="mt-2 text-xs text-slate-500"></p>
       <div class="mt-4 flex flex-wrap gap-2">
-        <button type="button" id="btnGoogleSignIn" class="btn btn-primary">Sign in with Google</button>
+        <button type="button" id="btnGoogleSignIn" class="btn btn-primary hidden" disabled>Sign in with Google</button>
+        <button type="button" id="btnFirebaseRetry" class="btn btn-primary hidden">Retry connection</button>
         <button type="button" id="btnGateSignOut" class="hidden btn btn-secondary">Sign out</button>
         <button type="button" id="btnUseLocalSandbox" class="hidden btn btn-secondary">Local sandbox only</button>
       </div>
@@ -2068,7 +2069,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-07.11';
+    const APP_BUILD = '2026-12-07.12';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = 'https://victorwkliu.github.io/tjckw-service-membership-recorder/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
