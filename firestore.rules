@@ -154,8 +154,12 @@ service cloud.firestore {
       return data.status == 'approved' && data.roles.hasAny(['administrator']);
     }
 
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
     function userAfter(uid) {
-      return getAfter(/databases/$(database)/documents/users/$(uid)).data;
+      return getAfter(userDocPath(uid)).data;
     }
 
     function adminnessChanges() {
@@ -201,11 +205,15 @@ service cloud.firestore {
           (request.resource.data.change.op == 'add'
             && request.resource.data.uids.toSet() == resource.data.uids.toSet().union([request.resource.data.change.uid].toSet())
             && !resource.data.uids.hasAny([request.resource.data.change.uid])
+            && existsAfter(userDocPath(request.resource.data.change.uid))
             && isAdminData(userAfter(request.resource.data.change.uid)))
           || (request.resource.data.change.op == 'remove'
             && request.resource.data.uids.toSet() == resource.data.uids.toSet().difference([request.resource.data.change.uid].toSet())
             && resource.data.uids.hasAny([request.resource.data.change.uid])
-            && !isAdminData(userAfter(request.resource.data.change.uid)))
+            && (
+              !existsAfter(userDocPath(request.resource.data.change.uid))
+              || !isAdminData(userAfter(request.resource.data.change.uid))
+            ))
         );
     }
 
@@ -228,9 +236,20 @@ service cloud.firestore {
       return 'user_' + userId + '_r' + string(request.resource.data.revision);
     }
 
+    function userRemovalAuditId(userId) {
+      return 'user_' + userId + '_r' + string(resource.data.revision + 1);
+    }
+
     function userAudited(userId) {
       return auditedAfter(userAuditId(userId), 'users[.].*')
         && getAfter(auditPath(userAuditId(userId))).data.details.targetUid == userId;
+    }
+
+    function userRemovalAudited(userId) {
+      return auditedAfter(userRemovalAuditId(userId), 'users[.]remove')
+        && getAfter(auditPath(userRemovalAuditId(userId))).data.details.targetUid == userId
+        && getAfter(auditPath(userRemovalAuditId(userId))).data.details.authAccountDeleted == false
+        && getAfter(auditPath(userRemovalAuditId(userId))).data.details.createsPendingOnReturn == true;
     }
 
     match /users/{userId} {
@@ -254,7 +273,17 @@ service cloud.firestore {
         && keepsOwnAdmin(userId)
         && registryFollows(userId)
         && userAudited(userId);
-      allow delete: if false;
+      // Profile removal only. Never deletes the Firebase Authentication account.
+      // Church records stay. Signing in again creates a new pending profile.
+      // Prepared with the app candidate; deploy rules only when that release is authorized.
+      allow delete: if isAdmin()
+        && request.auth.uid != userId
+        && resource.data.keys().hasAll(['status', 'roles', 'revision'])
+        && userRemovalAudited(userId)
+        && (
+          !isAdminData(resource.data)
+          || registryRemoves(userId)
+        );
     }
 
     match /adminRegistry/{id} {

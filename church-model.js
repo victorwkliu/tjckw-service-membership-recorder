@@ -411,6 +411,62 @@
     return { ok: true, administratorUids: approvedAdministrators(nextUsers).map((person) => person.uid) };
   }
 
+  /**
+   * Whether an administrator may delete another person's users/{uid} profile.
+   * The Firebase Authentication account is not deleted. Signing in again creates
+   * a new pending profile through ensureProfile.
+   */
+  function reviewUserRemoval(users, uid, actorUid) {
+    const targetUid = String(uid || '');
+    if (!targetUid) return { ok: false, error: 'Choose an account to remove.' };
+    if (actorUid && targetUid === String(actorUid)) {
+      return { ok: false, error: 'You cannot remove your own account. Ask another administrator.' };
+    }
+    const people = Array.isArray(users) ? users : [];
+    const person = people.find((row) => row && row.uid === targetUid);
+    if (!person) return { ok: false, error: 'That account is not in the Authorized users list.' };
+    const nextUsers = people.filter((row) => row && row.uid !== targetUid);
+    if (approvedAdministrators(nextUsers).length < 1) {
+      return { ok: false, error: 'The last administrator cannot be removed.' };
+    }
+    return {
+      ok: true,
+      person,
+      wasAdministrator: isApprovedAdminPerson(person),
+      createsPendingOnReturn: true
+    };
+  }
+
+  function userRemovalAuditEntry(actorUid, before, revision, now) {
+    const person = before || {};
+    return {
+      id: userAuditId(person.uid, revision),
+      actorUid,
+      action: 'users.remove',
+      at: now,
+      area: 'users',
+      details: {
+        targetUid: person.uid,
+        before: accessSummary(person),
+        after: null,
+        authAccountDeleted: false,
+        createsPendingOnReturn: true
+      }
+    };
+  }
+
+  function userRemovalConfirmMessage(person) {
+    const name = String((person && (person.displayName || person.email || person.uid)) || 'this person');
+    const email = person && person.email ? String(person.email) : '';
+    const who = email && email !== name ? (name + ' (' + email + ')') : name;
+    return 'Remove ' + who + ' from Authorized users?\n\n'
+      + 'This removes their app access profile from the church database and from the Authorized users list.\n'
+      + 'Church membership records, services, attendance, and historical audit records are kept.\n'
+      + 'Their Google / Firebase Authentication account is not deleted.\n\n'
+      + 'If they sign in again later, a new pending profile is created. They cannot open church records until an administrator approves them and assigns permissions.\n\n'
+      + 'Continue only if you intend to remove this person\'s access.';
+  }
+
   function isApprovedAdminPerson(person) {
     return !!(person && person.status === 'approved' && Array.isArray(person.roles) && person.roles.includes(ADMINISTRATOR_ROLE_ID));
   }
@@ -2149,6 +2205,9 @@
     resetPredefinedRole,
     planRoleRemoval,
     reviewAdminChange,
+    reviewUserRemoval,
+    userRemovalAuditEntry,
+    userRemovalConfirmMessage,
     isApprovedAdminPerson,
     approvedAdministrators,
     planAdminRegistryChange,

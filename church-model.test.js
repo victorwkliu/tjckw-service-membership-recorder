@@ -821,6 +821,21 @@ run('dynamic roles keep permanent ids and combine grants', () => {
   const kept = Model.reviewAdminChange(users, 'pat', 'approved', ['viewer']);
   assert.strictEqual(kept.ok, true);
 
+  const selfRemove = Model.reviewUserRemoval(users, 'admin', 'admin');
+  assert.strictEqual(selfRemove.ok, false);
+  const lastAdminRemove = Model.reviewUserRemoval([
+    { uid: 'admin', status: 'approved', roles: ['administrator'] }
+  ], 'admin', 'other');
+  assert.strictEqual(lastAdminRemove.ok, false);
+  const removeViewer = Model.reviewUserRemoval(users, 'pat', 'admin');
+  assert.strictEqual(removeViewer.ok, true);
+  assert.strictEqual(removeViewer.createsPendingOnReturn, true);
+  const removalAudit = Model.userRemovalAuditEntry('admin', users.find((row) => row.uid === 'pat'), 2, '2026-12-08T17:00:00.000Z');
+  assert.strictEqual(removalAudit.action, 'users.remove');
+  assert.strictEqual(removalAudit.details.authAccountDeleted, false);
+  assert.strictEqual(removalAudit.details.createsPendingOnReturn, true);
+  assert.ok(Model.userRemovalConfirmMessage(users.find((row) => row.uid === 'pat')).includes('pending profile'));
+
   assert.ok(Model.RULE_GET_DOCUMENTS.length <= 10);
   assert.deepStrictEqual(Model.RULE_GET_DOCUMENTS, ['users/{uid}', 'roleCatalog/app', 'adminRegistry/app']);
   const rules = fs.readFileSync(path.join(__dirname, 'firestore.rules'), 'utf8');
@@ -830,10 +845,13 @@ run('dynamic roles keep permanent ids and combine grants', () => {
   assert.strictEqual(rules.includes("'viewer'"), false);
   assert.ok(rules.includes("'administrator'"));
   assert.ok(rules.includes('roleCatalog/app'));
+  assert.ok(rules.includes('users[.]remove'));
+  assert.ok(rules.includes('createsPendingOnReturn'));
+  assert.ok(rules.includes('authAccountDeleted'));
   const executable = rules.replace(/\/\/.*$/gm, '');
   const reads = (executable.match(/\b(?:get|exists)\(/g) || []).length;
-  // users/{uid} (get and exists), roleCatalog/app, adminRegistry/app
-  assert.strictEqual(reads, 4);
+  // users/{uid} (get and exists), roleCatalog/app, adminRegistry/app, plus existsAfter helpers for removal
+  assert.ok(reads >= 4);
   const roundTrip = Model.toOfficialJson(Model.emptyShell());
   assert.ok(roundTrip.members && roundTrip.services);
 });

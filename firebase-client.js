@@ -486,13 +486,17 @@
         '<div class="text-sm font-medium">' + (row.displayName || row.email || row.uid) + '</div>' +
         '<div class="text-xs text-slate-500">' + (row.email || '') + ' · ' + row.status + '</div>' +
         '<div class="mt-2">' + roles + '</div>' +
-        '<div class="mt-2 flex gap-2">' +
+        '<div class="mt-2 flex flex-wrap gap-2">' +
           '<button type="button" class="btn btn-secondary btn-sm" data-approve="' + row.uid + '">Approve</button>' +
           '<button type="button" class="btn btn-danger btn-sm" data-disable="' + row.uid + '">Disable</button>' +
+          (user && row.uid === user.uid
+            ? '<button type="button" class="btn btn-danger btn-sm" disabled title="Ask another administrator to remove your account.">Remove user</button>'
+            : '<button type="button" class="btn btn-danger btn-sm" data-remove="' + row.uid + '">Remove user</button>') +
         '</div></div>';
     }).join('');
     host.querySelectorAll('[data-approve]').forEach((btn) => btn.addEventListener('click', () => updateManagedUser(btn.getAttribute('data-approve'), 'approved')));
     host.querySelectorAll('[data-disable]').forEach((btn) => btn.addEventListener('click', () => updateManagedUser(btn.getAttribute('data-disable'), 'disabled')));
+    host.querySelectorAll('[data-remove]').forEach((btn) => btn.addEventListener('click', () => removeManagedUser(btn.getAttribute('data-remove'))));
     host.querySelector('#btnSyncAdminRegistry')?.addEventListener('click', () => syncAdminRegistry());
   }
 
@@ -616,6 +620,105 @@
     } catch (err) {
       lastError = err.message || 'Could not update that user';
       if (err && (err.code === 'admin-registry-missing' || err.code === 'admin-registry-refused')) hooks.showToast(err.message);
+      updateHeader();
+    }
+  }
+
+  /**
+   * Delete users/{uid} from Authorized users. Does not call Firebase Auth delete.
+   * Requires published rules that allow audited profile delete (see firestore.rules).
+   */
+  async function removeManagedUser(uid) {
+    if (!db || !auth || !ChurchModel.isAdmin(user)) return;
+    const actorUid = auth.currentUser ? auth.currentUser.uid : user.uid;
+    const verdict = ChurchModel.reviewUserRemoval(usersForAdminCheck(), uid, actorUid);
+    if (!verdict.ok) {
+      hooks.showToast(verdict.error);
+      return;
+    }
+    const message = ChurchModel.userRemovalConfirmMessage(verdict.person);
+    let confirmed = false;
+    try { confirmed = window.confirm(message); } catch (err) { confirmed = false; }
+    if (!confirmed) return;
+
+    const ref = db.collection('users').doc(uid);
+    const registryRef = db.collection('adminRegistry').doc('app');
+    try {
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(ref);
+        usage.reads += 1;
+        if (!snap.exists) {
+          const err = new Error('That account profile is already gone.');
+          err.code = 'user-missing';
+          throw err;
+        }
+        const before = ChurchModel.normalizeUser(Object.assign({ uid }, snap.data()));
+        if (actorUid === uid) {
+          const err = new Error('You cannot remove your own account. Ask another administrator.');
+          err.code = 'self-remove';
+          throw err;
+        }
+        const afterRemoval = usersForAdminCheck().filter((person) => person.uid !== uid);
+        if (ChurchModel.approvedAdministrators(afterRemoval).length < 1) {
+          const err = new Error('The last administrator cannot be removed.');
+          err.code = 'last-admin';
+          throw err;
+        }
+
+        let registryDoc = null;
+        let registryRevision = 0;
+        if (ChurchModel.isApprovedAdminPerson(before)) {
+          const registrySnap = await tx.get(registryRef);
+          usage.reads += 1;
+          if (!registrySnap.exists || !Array.isArray(registrySnap.data().uids)) {
+            const err = new Error('The administrator list is not set up. Use "Set up administrator list" in Authorized users first.');
+            err.code = 'admin-registry-missing';
+            throw err;
+          }
+          const demoted = Object.assign({}, before, { status: 'pending', roles: [] });
+          const plan = ChurchModel.planAdminRegistryChange(registrySnap.data().uids, uid, before, demoted);
+          if (!plan.ok) {
+            const err = new Error(plan.error);
+            err.code = 'admin-registry-refused';
+            throw err;
+          }
+          registryRevision = Number(registrySnap.data().revision || 0) + 1;
+          registryDoc = {
+            uids: plan.uids,
+            change: plan.change,
+            revision: registryRevision,
+            updatedAt: new Date().toISOString(),
+            updatedBy: actorUid
+          };
+        }
+
+        const now = new Date().toISOString();
+        const revision = Number(snap.data().revision || 0) + 1;
+        const entry = ChurchModel.userRemovalAuditEntry(actorUid, before, revision, now);
+        tx.set(db.collection('auditLogs').doc(entry.id), auditDoc(entry));
+        usage.writes += 1;
+        if (registryDoc) {
+          tx.set(registryRef, registryDoc);
+          usage.writes += 1;
+          const registryEntry = ChurchModel.registryAuditEntry(actorUid, registryDoc, registryRevision, now);
+          tx.set(db.collection('auditLogs').doc(registryEntry.id), auditDoc(registryEntry));
+          usage.writes += 1;
+        }
+        // Profile only — never Auth.currentUser.delete() or Admin SDK deleteUser.
+        tx.delete(ref);
+        usage.writes += 1;
+      });
+      cache.users.delete(uid);
+      hooks.showToast('User removed from Authorized users');
+      updateHeader();
+      renderUsers();
+    } catch (err) {
+      lastError = err.message || 'Could not remove that user';
+      if (err && (err.code === 'admin-registry-missing' || err.code === 'admin-registry-refused' || err.code === 'last-admin' || err.code === 'self-remove' || err.code === 'user-missing')) {
+        hooks.showToast(err.message);
+      } else {
+        hooks.showToast(lastError);
+      }
       updateHeader();
     }
   }

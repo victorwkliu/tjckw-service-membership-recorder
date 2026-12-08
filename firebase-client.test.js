@@ -454,6 +454,10 @@ function installClient(options) {
       setItem() {},
       removeItem() {}
     },
+    confirm(...args) {
+      if (typeof options.confirm === 'function') return options.confirm(...args);
+      return true;
+    },
     addEventListener() {}
   };
   context.window = context;
@@ -614,8 +618,9 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-08.13'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-08.13'"));
+  assert.ok(html.includes('Build 2026-12-08.14'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-08.14'"));
+  assert.ok(html.includes('Remove user deletes their app access profile'));
   assert.ok(html.includes('id="cloudInviteUsersPanel"'));
   assert.ok(html.includes('id="btnInviteGmail"') && html.includes('id="btnInviteMailto"') && html.includes('id="btnInviteCopyMessage"') && html.includes('id="btnInviteCopyLink"'));
   assert.ok(html.includes('Sharing the live app link does') && html.includes('not</strong> grant access'));
@@ -2035,7 +2040,27 @@ async function adminRegistryBrowserTest() {
   await flush();
   same(store.get('adminRegistry/app').uids, ['user-1']);
   same(store.get('adminRegistry/app').change, { uid: 'bob', op: 'remove' });
+
+  // Remove user deletes the profile (not Auth), keeps audit history, and blocks self/last-admin.
+  store.set('users/cy', Object.assign(userRow('cy', 'Cy', 'approved', ['viewer']), { revision: 2 }));
+  admin.emit('users', [
+    userRow('user-1', 'Ann', 'approved', ['administrator']),
+    Object.assign(userRow('cy', 'Cy', 'approved', ['viewer']), { revision: 2 })
+  ]);
+  await flush();
+  assert.ok(list.innerHTML.includes('data-remove="cy"'));
+  assert.ok(list.innerHTML.includes('disabled') && /Remove user/.test(list.innerHTML));
+  list.querySelector('[data-remove="cy"]').click();
+  await flush();
+  assert.strictEqual(store.has('users/cy'), false);
+  assert.strictEqual(store.get('users/user-1').roles.includes('administrator'), true);
+  const removeAudit = store.get('auditLogs/user_cy_r3');
+  assert.strictEqual(removeAudit.action, 'users.remove');
+  assert.strictEqual(removeAudit.details.authAccountDeleted, false);
+  assert.strictEqual(removeAudit.details.createsPendingOnReturn, true);
+  assert.ok(admin.toasts.some((message) => /removed from Authorized users/i.test(message)));
   console.log('ok - administrator changes keep the administrator list and write their own audit entries');
+  console.log('ok - Remove user deletes the profile and keeps Auth and church records');
 }
 
 async function permissionIndexBrowserTest() {
