@@ -20,7 +20,7 @@
       }
     })();
   </script>
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.18" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.19" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <style>
     html, body { max-width: 100%; overflow-x: hidden; }
@@ -36,11 +36,10 @@
       border: 1px solid var(--tjc-border, #e2e8f0);
       border-radius: 1rem;
       background: var(--tjc-surface, #fff);
-      padding: 1.25rem;
+      padding: 0;
+      overflow: hidden;
       box-shadow: 0 1px 2px rgb(15 23 42 / 0.05);
     }
-    .mic-brand { display: flex; align-items: center; gap: 0.75rem; margin-bottom: 1rem; }
-    .mic-brand img { width: 3rem; height: 3rem; object-fit: contain; }
     .mic-note {
       border-radius: 0.75rem;
       border: 1px solid #fde68a;
@@ -53,14 +52,6 @@
     html[data-color-scheme="dark"] body {
       background: var(--tjc-bg, #0B0B0B);
       color: var(--tjc-text, #E6E6E6);
-    }
-    html[data-color-scheme="dark"] .mic-card {
-      background: var(--tjc-surface, #181818);
-      border-color: var(--tjc-border, #383838);
-    }
-    html[data-color-scheme="dark"] .mic-person {
-      background: var(--tjc-surface-secondary, #242424);
-      border-color: var(--tjc-border, #383838);
     }
     html[data-color-scheme="dark"] .mic-note {
       border-color: #6B5420;
@@ -83,83 +74,86 @@
 <body>
   <main class="mic-shell">
     <div class="mic-card">
-      <div class="mic-brand">
-        <img src="tjc-logo.png" alt="True Jesus Church" width="48" height="48" />
-        <div>
-          <h1 class="text-xl font-semibold" style="margin:0;">Member Information Form</h1>
-          <p class="text-sm" style="margin:0.25rem 0 0; color: var(--tjc-muted, #64748b);">True Jesus Church — Kitchener-Waterloo</p>
+      <div class="mic-brand-bar">
+        <div class="mic-brand">
+          <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo mic-brand-logo" width="48" height="48" />
+          <div class="mic-brand-text">
+            <h1 class="mic-brand-title">Member Information Form</h1>
+            <p class="mic-brand-subtitle">True Jesus Church — Kitchener-Waterloo</p>
+          </div>
         </div>
       </div>
+      <div class="mic-panel-body">
+        <p id="formIntro" class="text-sm" style="color: var(--tjc-text-2, #475569);">
+          Fill in the details below and submit. This form does not create an app account and does not grant access to church records.
+        </p>
+        <div id="accessNote" class="mic-note" style="margin-top:0.75rem;"></div>
+        <p id="linkStatus" class="text-sm" style="margin-top:0.75rem; color: var(--tjc-muted, #64748b);"></p>
 
-      <p id="formIntro" class="text-sm" style="color: var(--tjc-text-2, #475569);">
-        Fill in the details below and submit. This form does not create an app account and does not grant access to church records.
-      </p>
-      <div id="accessNote" class="mic-note" style="margin-top:0.75rem;"></div>
-      <p id="linkStatus" class="text-sm" style="margin-top:0.75rem; color: var(--tjc-muted, #64748b);"></p>
-
-      <form id="memberInfoForm" class="mt-4 grid gap-3" hidden>
-        <div class="grid gap-2">
-          <span class="text-sm font-medium">Form type</span>
-          <div class="flex flex-wrap gap-2">
-            <label class="btn btn-secondary btn-sm"><input type="radio" name="formKind" value="individual" checked /> Individual</label>
-            <label class="btn btn-secondary btn-sm"><input type="radio" name="formKind" value="family" /> Family</label>
-          </div>
-          <p class="text-xs" style="color: var(--tjc-muted, #64748b);">Family forms let you enter shared contact/address once, then add each person.</p>
-        </div>
-
-        <div id="sharedContactBlock" class="mic-person" hidden>
-          <div class="font-semibold text-sm">Shared household contact / address</div>
+        <form id="memberInfoForm" class="mt-4 grid gap-3" hidden>
           <div class="grid gap-2">
-            <label class="text-sm">Family / household name</label>
-            <input id="familyDisplayName" name="familyDisplayName" class="input" />
+            <span class="text-sm font-medium">Form type</span>
+            <div class="flex flex-wrap gap-2">
+              <label class="btn btn-secondary btn-sm"><input type="radio" name="formKind" value="individual" checked /> Individual</label>
+              <label class="btn btn-secondary btn-sm"><input type="radio" name="formKind" value="family" /> Family</label>
+            </div>
+            <p class="text-xs" style="color: var(--tjc-muted, #64748b);">Family forms let you enter shared contact/address once, then add each person.</p>
           </div>
-          <div class="form-row">
+
+          <div id="sharedContactBlock" class="mic-person" hidden>
+            <div class="font-semibold text-sm">Shared household contact / address</div>
             <div class="grid gap-2">
-              <label class="text-sm">Shared phone</label>
-              <input id="sharedPhone" name="sharedPhone" type="tel" class="input" />
+              <label class="text-sm">Family / household name</label>
+              <input id="familyDisplayName" name="familyDisplayName" class="input" />
+            </div>
+            <div class="form-row">
+              <div class="grid gap-2">
+                <label class="text-sm">Shared phone</label>
+                <input id="sharedPhone" name="sharedPhone" type="tel" class="input" />
+              </div>
+              <div class="grid gap-2">
+                <label class="text-sm">Shared email</label>
+                <input id="sharedEmail" name="sharedEmail" type="email" class="input" />
+              </div>
             </div>
             <div class="grid gap-2">
-              <label class="text-sm">Shared email</label>
-              <input id="sharedEmail" name="sharedEmail" type="email" class="input" />
+              <label class="text-sm">Street</label>
+              <input id="sharedStreet" name="sharedStreet" class="input" />
+            </div>
+            <div class="form-row">
+              <div class="grid gap-2">
+                <label class="text-sm">City</label>
+                <input id="sharedCity" name="sharedCity" class="input" />
+              </div>
+              <div class="grid gap-2">
+                <label class="text-sm">Province</label>
+                <input id="sharedProvince" name="sharedProvince" class="input" placeholder="e.g., ON" />
+              </div>
+            </div>
+            <div class="grid gap-2">
+              <label class="text-sm">Postal code</label>
+              <input id="sharedPostcode" name="sharedPostcode" class="input" placeholder="A1A 1A1" />
             </div>
           </div>
+
+          <div id="peopleList" class="grid gap-3"></div>
+          <div class="mic-actions">
+            <button type="button" id="btnAddPerson" class="btn btn-secondary" hidden>Add another person</button>
+          </div>
+
           <div class="grid gap-2">
-            <label class="text-sm">Street</label>
-            <input id="sharedStreet" name="sharedStreet" class="input" />
+            <label class="text-sm" for="formNotes">Notes for administrator (optional)</label>
+            <textarea id="formNotes" name="formNotes" rows="3" class="input" placeholder="Anything else we should know…"></textarea>
           </div>
-          <div class="form-row">
-            <div class="grid gap-2">
-              <label class="text-sm">City</label>
-              <input id="sharedCity" name="sharedCity" class="input" />
-            </div>
-            <div class="grid gap-2">
-              <label class="text-sm">Province</label>
-              <input id="sharedProvince" name="sharedProvince" class="input" placeholder="e.g., ON" />
-            </div>
+
+          <div class="mic-actions">
+            <button type="submit" id="btnSubmitForm" class="btn btn-primary">Submit information</button>
+            <button type="reset" class="btn btn-secondary">Clear</button>
           </div>
-          <div class="grid gap-2">
-            <label class="text-sm">Postal code</label>
-            <input id="sharedPostcode" name="sharedPostcode" class="input" placeholder="A1A 1A1" />
-          </div>
-        </div>
+        </form>
 
-        <div id="peopleList" class="grid gap-3"></div>
-        <div class="mic-actions">
-          <button type="button" id="btnAddPerson" class="btn btn-secondary" hidden>Add another person</button>
-        </div>
-
-        <div class="grid gap-2">
-          <label class="text-sm" for="formNotes">Notes for administrator (optional)</label>
-          <textarea id="formNotes" name="formNotes" rows="3" class="input" placeholder="Anything else we should know…"></textarea>
-        </div>
-
-        <div class="mic-actions">
-          <button type="submit" id="btnSubmitForm" class="btn btn-primary">Submit information</button>
-          <button type="reset" class="btn btn-secondary">Clear</button>
-        </div>
-      </form>
-
-      <div id="statusMsg" class="mic-status alert" role="status"></div>
+        <div id="statusMsg" class="mic-status alert" role="status"></div>
+      </div>
     </div>
   </main>
 
@@ -386,7 +380,6 @@
         document.getElementById('formNotes').value = '';
       }
 
-      // Public recipients need a tokenized link. Without Functions, submission stays blocked.
       if (!token) {
         linkStatus.textContent = 'Open this page from the secure link in your email. Personal information is never placed in the link.';
         showStatus('This page is waiting for a secure form link. Ask the church administrator to email a new information form.', 'danger');

@@ -618,8 +618,10 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-08.18'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-08.18'"));
+  assert.ok(html.includes('Build 2026-12-08.19'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-08.19'"));
+  assert.ok(html.includes('class="mic-brand-bar"'));
+  assert.ok(html.includes('id="micPhaseLabel"') && html.includes('mic-brand-subtitle'));
   assert.ok(html.includes('Remove user deletes their app access profile'));
   assert.ok(html.includes('id="cloudInviteUsersPanel"'));
   assert.ok(html.includes('id="memberInfoIntakePanel"'));

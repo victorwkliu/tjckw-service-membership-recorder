@@ -220,7 +220,7 @@ test('the report and Members views explain the badge and the check', () => {
   assert.ok(html.includes("attText = !voter.attCheck"));
   assert.ok(html.includes("voter.attCheck.noAgm"));
   assert.ok(html.includes('id="reportRangeNote"'));
-  assert.ok(html.includes('Build 2026-12-08.18'));
+  assert.ok(html.includes('Build 2026-12-08.19'));
 });
 
 if (failures) {

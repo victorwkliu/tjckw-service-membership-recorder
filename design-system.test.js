@@ -127,6 +127,9 @@ test('Appearance control and dark scheme tokens exist without altering the logo'
   assert.ok(css.includes('--tjc-header-bg: #FFFFFF'));
   assert.ok(/html\[data-color-scheme="dark"\]\s*\.tjc-header\s*\{[^}]*background:\s*#FFFFFF\s*!important/.test(css));
   assert.ok(/\.tjc-header\s+\.badge\[data-tone="success"\]/.test(css));
+  assert.ok(css.includes('.mic-brand-bar'));
+  assert.ok(/\.mic-brand-bar\s*\{[^}]*background:\s*#FFFFFF/.test(css));
+  assert.ok(/html\[data-color-scheme="dark"\]\s*\.mic-brand-bar\s*\{[^}]*background:\s*#FFFFFF\s*!important/.test(css));
 });
 
 if (failures) {

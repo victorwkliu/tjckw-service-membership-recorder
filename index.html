@@ -25,7 +25,7 @@
     })();
   </script>
   <!-- V2 design tokens and shared components. Loaded first so its cascade layers rank below Tailwind utilities. -->
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.18" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.19" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -127,12 +127,11 @@
       border:1px solid var(--tjc-border, #e2e8f0);
       border-radius:1rem;
       background: var(--tjc-surface, #fff);
-      padding:1rem 1.1rem 1.25rem;
+      padding:0;
+      overflow:hidden;
       box-shadow: 0 1px 2px rgb(15 23 42 / 0.06);
       height:max-content;
     }
-    #memberInfoCollectionRoot .mic-brand{display:flex; align-items:center; gap:0.75rem; margin-bottom:0.75rem;}
-    #memberInfoCollectionRoot .mic-brand img{width:2.75rem; height:2.75rem; object-fit:contain;}
     #memberInfoCollectionRoot .mic-person,
     #memberInfoCollectionRoot .mic-shared{
       border:1px solid var(--tjc-border, #e2e8f0);
@@ -487,7 +486,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo" width="48" height="48" />
         <div class="tjc-brand-text">
           <h1 class="tjc-app-name">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-08.18</div>
+          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-08.19</div>
         </div>
       </div>
       <div class="tjc-header-tools">
@@ -1610,17 +1609,21 @@
 
   <div id="memberInfoCollectionRoot" class="no-print" aria-live="polite" hidden>
     <div class="mic-panel">
-      <div class="mic-brand">
-        <img src="tjc-logo.png" alt="True Jesus Church" width="48" height="48" />
-        <div>
-          <h2 id="micTitle" class="text-lg font-semibold" style="margin:0;">Collect member information</h2>
-          <p id="micPhaseLabel" class="text-xs" style="margin:0.2rem 0 0; color: var(--tjc-muted, #64748b);">On this device</p>
+      <div class="mic-brand-bar">
+        <div class="mic-brand">
+          <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo mic-brand-logo" width="48" height="48" />
+          <div class="mic-brand-text">
+            <h2 id="micTitle" class="mic-brand-title">Collect member information</h2>
+            <p id="micPhaseLabel" class="mic-brand-subtitle">On this device</p>
+          </div>
         </div>
       </div>
-      <p id="micBanner" class="text-sm text-slate-600">Church records and administrator controls stay hidden while someone fills this form.</p>
-      <div id="micBody" class="mt-3 grid gap-3"></div>
-      <p id="micStatus" class="mt-3 text-sm text-slate-600" role="status" aria-live="polite"></p>
-      <div id="micFooter" class="mic-actions mt-3"></div>
+      <div class="mic-panel-body">
+        <p id="micBanner" class="text-sm text-slate-600">Church records and administrator controls stay hidden while someone fills this form.</p>
+        <div id="micBody" class="mt-3 grid gap-3"></div>
+        <p id="micStatus" class="mt-3 text-sm text-slate-600" role="status" aria-live="polite"></p>
+        <div id="micFooter" class="mic-actions mt-3"></div>
+      </div>
     </div>
   </div>
 
@@ -2183,7 +2186,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-08.18';
+    const APP_BUILD = '2026-12-08.19';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = (window.AppConfig && AppConfig.CANONICAL_LIVE_APP_URL) || 'https://tjckw-service-membership-recorder.web.app/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
