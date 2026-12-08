@@ -3,7 +3,7 @@
   "private": true,
   "description": "TJCKW Service & Membership Recorder. Version 2 development uses the Firebase emulators and synthetic data.",
   "scripts": {
-    "test": "node family-domain.test.js && node voter-eligibility.test.js && node member-address-import.test.js && node church-model.test.js && node security-migration.test.js && node design-system.test.js && node overview.test.js && node members-directory.test.js && node attendance-roster.test.js && node attendance-report.test.js && node sabbath-label-review.test.js && node firebase-client.test.js && node invite-users.test.js && node member-info-collection.test.js",
+    "test": "node family-domain.test.js && node voter-eligibility.test.js && node member-address-import.test.js && node church-model.test.js && node security-migration.test.js && node design-system.test.js && node overview.test.js && node members-directory.test.js && node attendance-roster.test.js && node attendance-report.test.js && node sabbath-label-review.test.js && node firebase-client.test.js && node invite-users.test.js && node member-info-collection.test.js && node member-info-print.test.js",
     "test:rules": "node firestore-rules-emulator.js",
     "emulators": "firebase emulators:start --project demo-tjckw-recorder",
     "serve": "npx --yes serve -l 4173 ."

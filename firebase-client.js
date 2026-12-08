@@ -2232,7 +2232,6 @@
     }
     hideControl('cloudImportPanel', !access.showSettings);
     hideControl('cloudInviteUsersPanel', !access.showSettings);
-    hideControl('memberInfoIntakePanel', !access.showSettings);
     hideControl('cloudUsersPanel', !access.showSettings);
     const settingsTab = document.getElementById('tabSettings');
     if (!roleGuardSwitching && settingsTab && !access.showSettings && typeof settingsTab.getAttribute === 'function' && settingsTab.getAttribute('aria-selected') === 'true') {

@@ -14,18 +14,6 @@ function test(name, fn) {
   }
 }
 
-test('intake stays disabled until Cloud Functions are provisioned', () => {
-  assert.strictEqual(AppConfig.MEMBER_INFO_INTAKE.enabled, false);
-  assert.strictEqual(MIC.intakeConfig().enabled, false);
-  const backend = MIC.describeBackendRequirements();
-  assert.ok(/Blaze/i.test(backend.billing));
-  assert.ok(backend.functions.some((f) => f.name === 'createMemberInfoLink'));
-  assert.ok(backend.functions.some((f) => f.name === 'submitMemberInfoForm'));
-  assert.ok(backend.functions.some((f) => f.name === 'revokeMemberInfoLink'));
-  assert.ok(/never/i.test(backend.rules));
-  assert.strictEqual(backend.currentlyEnabled, false);
-});
-
 test('validates individual and family drafts with existing membership fields', () => {
   const bad = MIC.validateDraft({ kind: 'individual', people: [{ firstName: 'Ada' }] });
   assert.strictEqual(bad.ok, false);

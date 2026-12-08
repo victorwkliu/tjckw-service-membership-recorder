@@ -25,7 +25,7 @@
     })();
   </script>
   <!-- V2 design tokens and shared components. Loaded first so its cascade layers rank below Tailwind utilities. -->
-  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.20" />
+  <link rel="stylesheet" href="v2-design.css?v=2026-12-08.21" />
   <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
   <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -486,7 +486,7 @@
         <img src="tjc-logo.png" alt="True Jesus Church" class="tjc-logo" width="48" height="48" />
         <div class="tjc-brand-text">
           <h1 class="tjc-app-name">Church Service & Membership Recorder</h1>
-          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-08.20</div>
+          <div id="appVersion" class="tjc-build" title="App build. Compare across devices to confirm you loaded the latest version.">Build 2026-12-08.21</div>
         </div>
       </div>
       <div class="tjc-header-tools">
@@ -955,15 +955,6 @@
                 </div>
               </section>
               <div id="rolesPermissionsPanel" class="hidden tjc-card md:col-span-2"></div>
-
-              <div id="memberInfoIntakePanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
-                <h3 class="font-semibold">Information form inbox</h3>
-                <p class="mt-1 text-sm text-slate-500">Emailed form submissions arrive in a private intake queue for administrator review before official membership records change. Sending a form does <strong>not</strong> create an app user or grant church-record access. Secure links expire and can be revoked.</p>
-                <p id="memberInfoIntakeBackendStatus" class="mt-2 text-sm text-slate-600" role="status"></p>
-                <div id="memberInfoIntakeList" class="mt-3 grid gap-2 text-sm text-slate-600">
-                  <p class="mb-0">No emailed submissions yet.</p>
-                </div>
-              </div>
 
               <div id="cloudInviteUsersPanel" class="hidden rounded-2xl border bg-white p-4 md:col-span-2 min-w-0">
                 <h3 class="font-semibold">Invite users</h3>
@@ -1673,6 +1664,7 @@
   <script src="app-config.js"></script>
   <script src="invite-users.js"></script>
   <script src="member-info-collection.js"></script>
+  <script src="member-info-print.js"></script>
   <script src="firebase-config.js"></script>
   <script src="firebase-client.js"></script>
   <script>
@@ -2186,7 +2178,7 @@
       updateDriveFreshnessBanner();
     }
 
-    const APP_BUILD = '2026-12-08.20';
+    const APP_BUILD = '2026-12-08.21';
     const OFFICIAL_FILENAME_DEFAULT = 'church-recorder-data.json';
     const LIVE_APP_URL_DEFAULT = (window.AppConfig && AppConfig.CANONICAL_LIVE_APP_URL) || 'https://tjckw-service-membership-recorder.web.app/';
     const SOURCE_REPO_URL_DEFAULT = 'https://github.com/victorwkliu/tjckw-service-membership-recorder';
@@ -6503,7 +6495,6 @@
     }
 
     function render(){
-      try{ refreshMemberInfoIntakePanel(); }catch(_){}
       renderServiceTypes();
       renderMemberStatuses();
       renderMembershipCategories();
@@ -9267,118 +9258,48 @@
       enterCollectionMode(session);
     }
 
-    function openEmailMemberInfoForm(){
-      const MIC = MemberInfoCollection;
-      if(typeof MIC === 'undefined'){
-        alert('member-info-collection.js failed to load.');
+    function openPrintMemberInfoForm(){
+      if(typeof MemberInfoPrint === 'undefined'){
+        alert('member-info-print.js failed to load.');
         return;
       }
-      const intake = MIC.intakeConfig();
-      if(!intake.enabled){
-        openModal('Email information form', `
-          <div class="grid gap-3 text-sm text-slate-700">
-            <div class="rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-950">
-              <div class="font-semibold">Submission unavailable</div>
-              <p class="mt-1 mb-0">Emailed fillable forms are not active yet. No secure link can be created, and this app is <strong>not</strong> receiving emailed submissions. Do not send a form link from here until Cloud Functions intake is configured.</p>
-            </div>
-            <p class="mb-0">When enabled later, recipients will not need an approved app account. Submissions will enter a private intake queue for administrator review — not official membership directly. Sending a form will still not create an app user or grant church-record access.</p>
-            <p class="text-xs text-slate-500 mb-0">On-device collection (Individual / Family) is available now and does not need this backend.</p>
-          </div>
-        `, 'max-w-2xl');
-        return;
-      }
-
-      openModal('Email information form', `
+      openModal('Print information form', `
         <div class="grid gap-3 text-sm text-slate-700">
-          <p>Prepare an email with a secure fillable form link for an individual or family. The recipient does <strong>not</strong> need an approved app account. Submissions go to a private intake queue for administrator review — not directly into official membership.</p>
-          <p class="text-xs text-slate-500 mb-0">${escapeHtml(MIC.EMAIL_ACCESS_NOTE)}</p>
+          <p>Open a blank Letter-size membership form for handwriting. It covers a family (shared address, phone, and email once, then each person). An individual completes <strong>Person 1</strong> only.</p>
+          <p class="text-xs text-slate-500 mb-0">Use Print / Save as PDF in the preview to print the sheet or email the blank PDF yourself. This does not submit online and does not create an app user.</p>
           <div class="grid gap-2">
-            <label class="text-sm text-slate-600" for="micEmailTo">Recipient email</label>
-            <input id="micEmailTo" type="email" class="input" placeholder="name@example.com" />
+            <label class="text-sm text-slate-600" for="micPrintExtraPages">Additional family-member pages</label>
+            <select id="micPrintExtraPages" class="select">
+              <option value="0" selected>None (Person 1–2 on the first sheet)</option>
+              <option value="1">1 extra page (Person 3–4)</option>
+              <option value="2">2 extra pages (Person 3–6)</option>
+              <option value="3">3 extra pages (Person 3–8)</option>
+            </select>
           </div>
-          <div class="grid gap-2">
-            <span class="text-sm text-slate-600">Form type</span>
-            <div class="flex flex-wrap gap-2">
-              <label class="btn btn-secondary btn-sm"><input type="radio" name="micEmailKind" value="individual" checked /> Individual</label>
-              <label class="btn btn-secondary btn-sm"><input type="radio" name="micEmailKind" value="family" /> Family</label>
-            </div>
-          </div>
-          <div class="rounded-xl border p-3 text-xs text-slate-600">
-            <div class="font-semibold text-slate-800">Secure link status</div>
-            <p class="mt-1 mb-0">Intake is enabled. Compose will include a newly created token link (token only — no personal information in the URL).</p>
-          </div>
-          <p id="micEmailStatus" class="text-sm text-slate-600 mb-0" role="status"></p>
+          <p id="micPrintStatus" class="text-sm text-slate-600 mb-0" role="status"></p>
           <div class="flex flex-wrap gap-2">
-            <button type="button" id="micEmailGmail" class="btn btn-primary">Compose in Gmail</button>
-            <button type="button" id="micEmailMailto" class="btn btn-secondary">Open email app</button>
-            <button type="button" id="micEmailCopy" class="btn btn-secondary">Copy message</button>
+            <button type="button" id="btnOpenPrintMemberInfo" class="btn btn-primary">Open print preview</button>
           </div>
         </div>
       `, 'max-w-2xl');
-
-      const status = document.getElementById('micEmailStatus');
-      const selectedKind = () => {
-        const el = document.querySelector('input[name="micEmailKind"]:checked');
-        return el && el.value === 'family' ? MIC.KIND_FAMILY : MIC.KIND_INDIVIDUAL;
-      };
-
-      async function resolveFormUrl(){
-        if(!window.firebase || !firebase.functions) throw new Error('Cloud Functions SDK is not available.');
-        const kind = selectedKind();
-        const callable = firebase.functions().httpsCallable(intake.createLinkFunction);
-        const result = await callable({ kind, expiryHours: intake.defaultExpiryHours });
-        const token = result && result.data && result.data.token;
-        if(!token) throw new Error('The server did not return a form token.');
-        return MIC.buildFormUrl({ liveUrl: getLiveAppUrl(), token, formPath: intake.formPath });
-      }
-
-      async function compose(mode){
-        const email = (document.getElementById('micEmailTo') || {}).value || '';
-        if(!MIC.isValidEmail(email)){
-          status.textContent = 'Enter a valid recipient email.';
-          return;
-        }
-        const kind = selectedKind();
+      document.getElementById('btnOpenPrintMemberInfo')?.addEventListener('click', () => {
+        const status = document.getElementById('micPrintStatus');
+        const select = document.getElementById('micPrintExtraPages');
+        const extraPages = Number((select && select.value) || 0);
         try{
-          const formUrl = await resolveFormUrl();
-          status.textContent = 'Secure link ready. Sending this form does not create an app user.';
-          const opts = { kind, formUrl };
-          if(mode === 'gmail') window.open(MIC.buildGmailComposeUrl(email, opts), '_blank', 'noopener');
-          else if(mode === 'mailto') window.location.href = MIC.buildMailtoUrl(email, opts);
-          else {
-            const text = MIC.emailSubject(kind) + '\n\n' + MIC.emailBody(opts);
-            await navigator.clipboard.writeText(text);
-            status.textContent = status.textContent + ' Message copied.';
-          }
+          const logoSrc = new URL('tjc-logo.png', window.location.href).href;
+          MemberInfoPrint.openPrintableBlankForm({ logoSrc, extraPages });
+          closeModal();
         }catch(err){
-          status.textContent = (err && err.message) || 'Could not prepare the email.';
+          if(status) status.textContent = (err && err.message) || 'Could not open the print preview.';
         }
-      }
-
-      document.getElementById('micEmailGmail')?.addEventListener('click', () => compose('gmail'));
-      document.getElementById('micEmailMailto')?.addEventListener('click', () => compose('mailto'));
-      document.getElementById('micEmailCopy')?.addEventListener('click', () => compose('copy'));
-    }
-
-    function refreshMemberInfoIntakePanel(){
-      const status = document.getElementById('memberInfoIntakeBackendStatus');
-      const list = document.getElementById('memberInfoIntakeList');
-      if(!status || typeof MemberInfoCollection === 'undefined') return;
-      const backend = MemberInfoCollection.describeBackendRequirements();
-      const intake = MemberInfoCollection.intakeConfig();
-      status.textContent = intake.enabled
-        ? 'Secure intake is enabled. Review submissions here before creating or updating official membership records.'
-        : ('Secure intake is not provisioned. ' + backend.billing + ' Required functions: '
-          + backend.functions.map(f => f.name).join(', ') + '.');
-      if(list && !intake.enabled){
-        list.innerHTML = '<p class="mb-0">Inbox stays empty until Cloud Functions write private submissions. Official membership, services, attendance, and audits are unchanged by this panel.</p>';
-      }
+      });
     }
 
     function openCollectMemberInfoHelp(){
       openModal('Collect member information', `
         <div class="grid gap-4 text-sm text-slate-700">
-          <p>Choose how to collect membership details. There is no download/upload step for this workflow. Backup and recovery tools stay under Settings / Export.</p>
+          <p>Choose how to collect membership details. Backup and recovery tools stay under Settings / Export.</p>
           <div class="rounded-xl border p-3">
             <div class="font-semibold">Fill in on this device</div>
             <p class="mt-1 text-slate-600">Start collection mode (Individual or Family). The member fills the form while church records stay hidden, then hands the device back. You review, re-authenticate with your Google account, and save directly.</p>
@@ -9388,17 +9309,17 @@
             </div>
           </div>
           <div class="rounded-xl border p-3">
-            <div class="font-semibold">Email information form</div>
-            <p class="mt-1 text-slate-600">Off-site fillable forms stay unavailable until the secure intake backend is configured. Submission is not active, and this option will not create a sendable link right now.</p>
+            <div class="font-semibold">Print information form</div>
+            <p class="mt-1 text-slate-600">Open a blank printable family form (also fine for one person). Print it or save a PDF to email manually. Completed sheets are returned to the administrator.</p>
             <div class="mt-3 flex flex-wrap gap-2">
-              <button type="button" id="btnCollectEmailForm" class="btn btn-secondary">Email information form (unavailable)</button>
+              <button type="button" id="btnCollectPrintForm" class="btn btn-secondary">Print information form</button>
             </div>
           </div>
         </div>
       `, 'max-w-2xl');
       document.getElementById('btnCollectOnDeviceIndividual')?.addEventListener('click', () => startOnDeviceCollection(MemberInfoCollection.KIND_INDIVIDUAL));
       document.getElementById('btnCollectOnDeviceFamily')?.addEventListener('click', () => startOnDeviceCollection(MemberInfoCollection.KIND_FAMILY));
-      document.getElementById('btnCollectEmailForm')?.addEventListener('click', () => openEmailMemberInfoForm());
+      document.getElementById('btnCollectPrintForm')?.addEventListener('click', () => openPrintMemberInfoForm());
     }
 
     function normalizeHeader(h){
