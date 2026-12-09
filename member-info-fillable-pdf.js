@@ -354,6 +354,11 @@
     const relW = 68;
     const dateW = 62;
     const joinedW = totalW - numW - nameW - dobW - relW - dateW * 2;
+    // Detail-row verticals must match main-row column edges:
+    // Address | aligns with Relationship; Notes | aligns with Joined.
+    const detailContactW = nameW + dobW;
+    const detailAddressW = relW + dateW + dateW;
+    const detailNotesW = joinedW;
     return {
       numW: numW,
       nameW: nameW,
@@ -361,6 +366,9 @@
       relW: relW,
       dateW: dateW,
       joinedW: joinedW,
+      detailContactW: detailContactW,
+      detailAddressW: detailAddressW,
+      detailNotesW: detailNotesW,
       cols: [
         { w: numW, label: '#' },
         { w: nameW, label: 'Name\n(English / Chinese)' },
@@ -483,27 +491,27 @@
 
       y -= detailH;
       drawRect(page, MARGIN + layout.numW, y, w - layout.numW, detailH, 1.25);
-      const detailW = (w - layout.numW) / 3;
       const details = [
-        { label: 'Phone / email if different', name: prefix + 'contactDiff' },
-        { label: 'Address if different', name: prefix + 'addressDiff' },
-        { label: 'Notes for administrator', name: prefix + 'notes' }
+        { label: 'Phone / email if different', name: prefix + 'contactDiff', w: layout.detailContactW },
+        { label: 'Address if different', name: prefix + 'addressDiff', w: layout.detailAddressW },
+        { label: 'Notes for administrator', name: prefix + 'notes', w: layout.detailNotesW }
       ];
       const detailLabelBand = 8;
+      let detailX = MARGIN + layout.numW;
       details.forEach(function (detail, idx) {
-        const dx = MARGIN + layout.numW + detailW * idx;
-        drawCellLabel(page, font, detail.label, dx, y, detailW, detailH, 5.5);
+        drawCellLabel(page, font, detail.label, detailX, y, detail.w, detailH, 5.5);
         addTextField(
           form,
           page,
           detail.name,
-          insetBox(dx, y, detailW, detailH, { top: detailLabelBand }),
+          insetBox(detailX, y, detail.w, detailH, { top: detailLabelBand, padX: stackPadX }),
           font,
           { fontSize: 8 }
         );
         if (idx < details.length - 1) {
-          drawLine(page, dx + detailW, y, dx + detailW, y + detailH, 1);
+          drawLine(page, detailX + detail.w, y, detailX + detail.w, y + detailH, 1.25);
         }
+        detailX += detail.w;
       });
 
       if (rowTop - y !== mainH + detailH) {

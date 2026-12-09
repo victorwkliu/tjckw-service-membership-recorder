@@ -182,6 +182,34 @@ async function run() {
       assert.ok(year.height >= 12, 'joined year field too short for person ' + person);
       assert.ok(Math.abs(en.height - zh.height) < 1.5, 'name field heights differ for person ' + person);
       assert.ok(Math.abs(en.x - zh.x) < 0.5, 'name fields should share left edge for person ' + person);
+
+      const rel = widgetBox('person' + person + '.relationship');
+      const joined = widgetBox('person' + person + '.joinedMonth');
+      const address = widgetBox('person' + person + '.addressDiff');
+      const notes = widgetBox('person' + person + '.notes');
+      const contact = widgetBox('person' + person + '.contactDiff');
+      // Detail dividers: Address starts at Relationship left; Notes at Joined left.
+      // Field widgets are inset by padX, so compare cell left edges via widget.x - padX.
+      assert.ok(
+        Math.abs(address.x - rel.x) < 1.0,
+        'Address detail should align with Relationship for person ' + person +
+          ' (address=' + address.x + ' rel=' + rel.x + ')'
+      );
+      assert.ok(
+        Math.abs(notes.x - joined.x) < 1.0,
+        'Notes detail should align with Joined for person ' + person +
+          ' (notes=' + notes.x + ' joined=' + joined.x + ')'
+      );
+      assert.ok(contact.x < address.x, 'contact detail precedes address for person ' + person);
+      assert.ok(address.x < notes.x, 'address detail precedes notes for person ' + person);
+    }
+
+    // All four people share identical detail column starts.
+    const a1 = widgetBox('person1.addressDiff').x;
+    const n1 = widgetBox('person1.notes').x;
+    for (let person = 2; person <= 4; person++) {
+      assert.ok(Math.abs(widgetBox('person' + person + '.addressDiff').x - a1) < 0.5);
+      assert.ok(Math.abs(widgetBox('person' + person + '.notes').x - n1) < 0.5);
     }
 
     assert.strictEqual(filledForm.getTextField('person1.nameChinese').getText(), '刘伟明测试长姓名');

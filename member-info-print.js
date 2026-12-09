@@ -311,8 +311,7 @@
         gap: 0.18rem;
         min-height: 0.62in;
       }
-      .name-line,
-      .detail-field {
+      .name-line {
         display: flex;
         flex-direction: column;
         gap: 0.05rem;
@@ -342,13 +341,24 @@
       .joined-sep { font-size: 9pt; font-weight: 700; padding-bottom: 0.02in; }
       .person-detail .detail-cell {
         height: 0.66in;
-        padding: 0.12rem 0.16rem 0.14rem;
+        padding: 0;
       }
       .detail-grid {
         display: grid;
-        grid-template-columns: 1.15fr 1.15fr 1fr;
-        gap: 0.28rem 0.35rem;
+        /* Align Address | with Relationship; Notes | with Joined (name+dob | rel+dates | joined). */
+        grid-template-columns: 170fr 192fr 162fr;
+        gap: 0;
+        column-gap: 0;
       }
+      .detail-field {
+        display: flex;
+        flex-direction: column;
+        gap: 0.05rem;
+        min-width: 0;
+        border-left: 1.25px solid #000;
+        padding: 0.1rem 0.18rem 0.12rem;
+      }
+      .detail-field:first-child { border-left: 0; }
       @media screen {
         body { background: #e8e8e8; }
         .sheet {
