@@ -618,8 +618,8 @@ async function main() {
   assert.ok(html.includes('id="rolesPermissionsPanel"'));
   assert.ok(html.includes('id="tabServices"'));
   assert.ok(html.includes('function canSeeLegalRecords()'));
-  assert.ok(html.includes('Build 2026-12-08.22'));
-  assert.ok(html.includes("const APP_BUILD = '2026-12-08.22'"));
+  assert.ok(html.includes('Build 2026-12-08.26'));
+  assert.ok(html.includes("const APP_BUILD = '2026-12-08.26'"));
   assert.ok(!html.includes('member-info-form.html'));
   assert.ok(html.includes('class="mic-brand-bar"'));
   assert.ok(html.includes('id="micPhaseLabel"') && html.includes('mic-brand-subtitle'));
@@ -631,6 +631,8 @@ async function main() {
   assert.ok(html.includes('Print information form'));
   assert.ok(html.includes('Open print preview'));
   assert.ok(html.includes('src="member-info-print.js"'));
+  assert.ok(html.includes('src="member-info-fillable-pdf.js"'));
+  assert.ok(html.includes('src="vendor/pdf-lib.min.js"'));
   assert.ok(!html.includes('Email information form'));
   assert.ok(!html.includes('Submission unavailable'));
   assert.ok(!html.includes('Information form inbox'));
